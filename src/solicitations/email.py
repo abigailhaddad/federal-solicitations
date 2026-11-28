@@ -18,7 +18,7 @@ from topic_mail import send
 
 from .digest import scrub_post
 from .opening import kept_text
-from .site import DATASET_URL, SITE_URL, TITLE, date_label, week_label
+from .site import SITE_URL, TITLE, date_label, week_label
 
 TOPIC = "RFP Watch"
 # The email's last line (2026-11-28). Claude reads every notice's values and writes the opening and picks.
@@ -87,11 +87,9 @@ def body(p: dict) -> str:
         out += [f"## The {len(lv)} largest stated values", ""]
         out += [f"- **{md(n['stated_value'])}**: [{md(short(n['title']))}]({n['sam_link']}), {md(n.get('sub_tier') or n.get('agency'))}" for n in lv]
         out.append("")
-    # The counts (how offers will be judged, notices per field) are on the web page, not in the email.
-    out += [f"On [the web page]({url}): counts, how offers are judged, named incumbents, the ten largest and every "
-            f"stated value, each with its source sentence. All of it is in [the dataset]({DATASET_URL}). The opening "
-            f"and picks are written by Claude and checked in code against the notices.", "",
-            HOW_LINE]
+    # The counts (how offers will be judged, notices per field) are on the web page, not in the email. 2026-11-28:
+    # one short line points there; how the values are read and checked is on the about page (HOW_LINE).
+    out += [f"[Everything this week]({url}), with sources.", "", HOW_LINE]
     return "\n".join(out)
 
 

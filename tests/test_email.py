@@ -90,3 +90,12 @@ def test_email_ends_with_the_how_this_is_made_line():
     for p in posts:
         assert email.body(p).splitlines()[-1] == \
             "Written with Claude. [How this is made](https://rfp-watch.abigailhaddad.com/about)"
+
+
+def test_email_ending_is_two_short_lines():
+    # 2026-11-28: no paragraph of caveats above the last line; those are on the about page
+    from solicitations import email, site
+    for p in site.load_posts():
+        tail = email.body(p).splitlines()[-3:]
+        assert tail == [f"[Everything this week]({site.SITE_URL}/posts/{p['week_start']}), with sources.", "",
+                        "Written with Claude. [How this is made](https://rfp-watch.abigailhaddad.com/about)"]
