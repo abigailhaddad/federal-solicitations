@@ -21,6 +21,8 @@ from .opening import kept_text
 from .site import DATASET_URL, SITE_URL, TITLE, date_label, week_label
 
 TOPIC = "RFP Watch"
+# The email's last line (2026-11-28). Claude reads every notice's values and writes the opening and picks.
+HOW_LINE = f"Written with Claude. [How this is made]({SITE_URL}/about)"
 
 
 def md(s) -> str:
@@ -88,7 +90,8 @@ def body(p: dict) -> str:
     # The counts (how offers will be judged, notices per field) are on the web page, not in the email.
     out += [f"On [the web page]({url}): counts, how offers are judged, named incumbents, the ten largest and every "
             f"stated value, each with its source sentence. All of it is in [the dataset]({DATASET_URL}). The opening "
-            f"and picks are written by Claude and checked in code against the notices."]
+            f"and picks are written by Claude and checked in code against the notices.", "",
+            HOW_LINE]
     return "\n".join(out)
 
 

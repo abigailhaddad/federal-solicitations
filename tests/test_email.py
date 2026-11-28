@@ -80,3 +80,13 @@ def test_email_lists_follow_their_stated_rules():
     assert "## The 3 largest stated values" in b and b.count("**$") + b.count("**approximately $") >= 3
     assert "$950M" not in b                       # the 7th largest is on the web page only
     assert all(len(line) < 400 for line in b.splitlines() if line.startswith("- "))
+
+
+def test_email_ends_with_the_how_this_is_made_line():
+    # 2026-11-28: one line at the end linking the about page (canonical URL, no .html)
+    from solicitations import email, site
+    posts = site.load_posts()
+    assert posts
+    for p in posts:
+        assert email.body(p).splitlines()[-1] == \
+            "Written with Claude. [How this is made](https://rfp-watch.abigailhaddad.com/about)"
