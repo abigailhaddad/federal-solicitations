@@ -18,6 +18,7 @@ import argparse
 import csv
 import datetime as dt
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -26,6 +27,8 @@ import requests
 
 # the same S3 files the J&A collection reads (federal_ja.collect.config)
 from federal_ja.collect.config import ACTIVE_CSV_URL as ACTIVE, ARCHIVE_CSV_URL_TEMPLATE as ARCHIVE  # noqa: E402
+from solicitations.hf_retry import hf_retry  # noqa: E402
+
 HF_REPO_ID = "abigailhaddad/federal-solicitations"
 
 
@@ -50,6 +53,15 @@ def download(url: str, dest: Path) -> Path:
                 fh.write(chunk)
     tmp.rename(dest)
     return dest
+
+
+def check_week_not_empty(week: str, n_records: int, n_tracked: int) -> None:
+    """Stop when SAM.gov's files gave no notices for the week. Every real week has hundreds; none means a
+    truncated or empty download, and the run would otherwise go green having published nothing.
+    ALLOW_EMPTY_WEEK=1 lets a genuinely empty week through."""
+    if n_tracked == 0 and os.environ.get("ALLOW_EMPTY_WEEK", "").strip().lower() not in {"1", "true", "yes"}:
+        raise SystemExit(f"week {week}: {n_records} records in SAM.gov's files and no solicitations or "
+                         "sources-sought notices; stopping (set ALLOW_EMPTY_WEEK=1 if that is right)")
 
 
 def step(name: str, args: list[str], log: dict, ok=(0,)) -> int:
@@ -95,6 +107,7 @@ def main(argv=None) -> int:
     for name, ids in (("solicitation", sol), ("sources_sought", ss), ("tracks", sol + ss)):
         (w / f"ids_{name}.txt").write_text("\n".join(ids) + "\n")
     log["tracks"] = {"week_records": len(rows), "solicitation": len(sol), "sources_sought": len(ss)}
+    check_week_not_empty(week, len(rows), len(sol) + len(ss))
 
     text = w / "text"
     step("fetch", ["solicitations.fetch", str(week_csv), "--out", str(text), "--only", str(w / "ids_tracks.txt")], log)
@@ -116,7 +129,8 @@ def main(argv=None) -> int:
     publish = a.work / "publish"
     if not a.no_publish:
         from huggingface_hub import snapshot_download
-        snapshot_download(HF_REPO_ID, repo_type="dataset", local_dir=str(publish), allow_patterns=["data/*/*.parquet", "data/*/*.csv"])
+        hf_retry(snapshot_download, HF_REPO_ID, repo_type="dataset", local_dir=str(publish),
+                 allow_patterns=["data/*/*.parquet", "data/*/*.csv"])
     step("table", ["solicitations.table", str(week_csv), str(checked), "--week", week, "--text", str(text), "--out", str(publish)], log)
     step("sample", ["solicitations.sample", str(week_csv), str(checked), "--text", str(text), "--out", str(w / "checks"),
                     "--seed", week.replace("-", "")], log)

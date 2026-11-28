@@ -25,6 +25,7 @@ concurrency:
 
 permissions:
   contents: write
+  issues: write   # open/comment an issue when a run fails
 
 jobs:
   week:
@@ -127,3 +128,13 @@ jobs:
             echo "RFP_EMAIL_SEND is not true: saving a checked draft in Buttondown, sending nothing."
             uv run python -m solicitations.email "$post"
           fi
+
+      - name: Open or comment on issue on failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          title="Weekly run failed"
+          body="Run failed: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. The run's log and check samples are attached as weekly-$GITHUB_RUN_ID. If the failure came after the hf step, the week is already on Hugging Face; a re-run of the same week uploads only the card for a week that is already there."
+          num=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "in:title \"$title\"" --json number -q '.[0].number')
+          if [ -n "$num" ]; then gh issue comment "$num" -R "$GITHUB_REPOSITORY" --body "$body"; else gh issue create -R "$GITHUB_REPOSITORY" --title "$title" --body "$body"; fi

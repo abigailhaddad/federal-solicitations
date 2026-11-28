@@ -17,6 +17,7 @@ import pandas as pd
 
 from . import fields
 from .digest import LABELS
+from .hf_retry import hf_retry
 from .site import DATASET_URL, EVAL_EMPTY, GITHUB_REPO, HF_REPO_ID, PROJECT_URL, SITE_URL
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -225,7 +226,7 @@ def main(argv=None) -> int:
         from huggingface_hub import CommitOperationAdd, CommitOperationDelete, HfApi
         api = HfApi()
         api.create_repo(HF_REPO_ID, repo_type="dataset", exist_ok=True)
-        have = set(api.list_repo_files(HF_REPO_ID, repo_type="dataset"))
+        have = set(hf_retry(api.list_repo_files, HF_REPO_ID, repo_type="dataset"))
         ops = [CommitOperationAdd(path_in_repo="README.md", path_or_fileobj=str(a.publish / "README.md"))]
         for f in sorted((a.publish / "data").rglob("*")):
             if f.suffix in (".parquet", ".csv"):
@@ -234,8 +235,8 @@ def main(argv=None) -> int:
                     ops.append(CommitOperationAdd(path_in_repo=rel, path_or_fileobj=str(f)))
         # the first week was published as single files (2026-11-12); they move under data/<track>/
         ops += [CommitOperationDelete(path_in_repo=p) for p in LEGACY if p in have]
-        info = api.create_commit(HF_REPO_ID, repo_type="dataset", operations=ops,
-                                 commit_message=a.message or "Add week")
+        info = hf_retry(api.create_commit, HF_REPO_ID, repo_type="dataset", operations=ops,
+                        commit_message=a.message or "Add week")
         print(info.commit_url, file=sys.stderr)
     return 0
 
