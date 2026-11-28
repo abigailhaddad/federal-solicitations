@@ -18,11 +18,11 @@ from topic_mail import send
 
 from .digest import scrub_post
 from .opening import kept_text
-from .site import SITE_URL, TITLE, date_label, week_label
+from .site import PROJECT_URL, SITE_URL, TITLE, date_label, week_label
 
 TOPIC = "RFP Watch"
 # The email's last line (2026-11-28). Claude reads every notice's values and writes the opening and picks.
-HOW_LINE = f"Written with Claude. [How this is made]({SITE_URL}/about)"
+HOW_LINE = f"Written with Claude. [How this is made]({SITE_URL}/about) · [Code]({PROJECT_URL})"
 
 
 def md(s) -> str:

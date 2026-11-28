@@ -88,8 +88,9 @@ def test_email_ends_with_the_how_this_is_made_line():
     posts = site.load_posts()
     assert posts
     for p in posts:
-        assert email.body(p).splitlines()[-1] == \
-            "Written with Claude. [How this is made](https://rfp-watch.abigailhaddad.com/about)"
+        assert email.body(p).splitlines()[-1] == (
+            "Written with Claude. [How this is made](https://rfp-watch.abigailhaddad.com/about) · "
+            "[Code](https://github.com/abigailhaddad/federal-solicitations)")
 
 
 def test_email_ending_is_two_short_lines():
@@ -98,4 +99,5 @@ def test_email_ending_is_two_short_lines():
     for p in site.load_posts():
         tail = email.body(p).splitlines()[-3:]
         assert tail == [f"[Everything this week]({site.SITE_URL}/posts/{p['week_start']}), with sources.", "",
-                        "Written with Claude. [How this is made](https://rfp-watch.abigailhaddad.com/about)"]
+                        "Written with Claude. [How this is made](https://rfp-watch.abigailhaddad.com/about) · "
+                        "[Code](https://github.com/abigailhaddad/federal-solicitations)"]
