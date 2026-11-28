@@ -37,45 +37,16 @@ from pathlib import Path
 import pandas as pd
 
 from . import fields
+from .config import CONFIG
 
 ROOT = Path(__file__).resolve().parents[2]
 POSTS = ROOT / "data" / "posts"
-MODEL = os.environ.get("DIGEST_MODEL", "claude-opus-5-5")
-MAX_PICKS = 5
-PRICE_PER_MTOK = {"claude-opus-5-5": (5.0, 25.0)}   # input, output (USD per million tokens)
+_CFG = CONFIG["digest"]   # prompts.yaml
+MODEL = os.environ.get("DIGEST_MODEL", _CFG["model"])
+MAX_PICKS = _CFG["max_picks"]
+PRICE_PER_MTOK = {k: tuple(v) for k, v in _CFG["price_per_mtok"].items()}   # input, output (USD per million tokens)
 
-PROMPT = """You help write a weekly page about federal contracting notices posted on SAM.gov. This week has
-{n_sol} solicitations for services and {n_ss} sources-sought notices (market research before a solicitation).
-Today is {today}. Below are the {n} that have something a reader might care about, one per line, each starting
-with its [index]. Each line has the notice's title, agency, response deadline (and whether it has passed), the
-product service code (PSC), the SAM.gov set-aside field, the opening of its SAM.gov description, and values
-read from its documents, each followed by the document sentence it came from.
-
-Readers: reporters covering federal contracting, congressional staff, and government contracts lawyers. The
-largest dollar values are already listed on the page by code, so do not spend picks on size alone. Pick {lo} to
-{hi} notices, in this order of priority:
-1. A plan to award to one named firm without competition, especially while responses are still open (that is
-   when others can respond or object).
-2. An incumbent being extended, bridged, given a follow-on, or replaced.
-3. Lowest price technically acceptable (LPTA) or lowest-price evaluation for professional, IT, research or
-   advisory services (PSC starting with R, D, B or A), where judging on price alone stands out.
-4. Anything else that stands out for what is being bought: an unusual contract type or structure, a very large
-   single award, an odd requirement.
-At most one pick may be chosen mainly for its dollar size. Prefer notices whose deadline has not passed, and
-when it hasn't, give the deadline in `why`. One notice per pick. If little stands out, return fewer picks.
-
-Rules:
-- Use ONLY what the line says. No outside knowledge about companies, programs, laws or people.
-- Name agencies, offices and firms exactly as written; do not expand abbreviations.
-- Don't characterize beyond the line (no "routine", "first-ever", "controversial") unless it says so.
-- "quote" must be copied exactly from that notice's line: from one of its quoted sentences or its description,
-  10 to 250 characters.
-- State a dollar amount only if it is the notice's stated value.
-- headline: plain, specific, no hype, at most 120 characters. why: 1 to 3 sentences.
-
-Notices:
-{lines}
-"""
+PROMPT = _CFG["prompt"]
 
 SCHEMA = {
     "type": "object",

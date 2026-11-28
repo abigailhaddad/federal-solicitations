@@ -32,9 +32,11 @@ import os
 import re
 
 from . import fields
+from .config import CONFIG
 
-MODEL = os.environ.get("DIGEST_MODEL", "claude-opus-5-5")
-PRICE_PER_MTOK = {"claude-opus-5-5": (5.0, 25.0)}
+_CFG = CONFIG["opening"]   # prompts.yaml
+MODEL = os.environ.get("DIGEST_MODEL", _CFG["model"])
+PRICE_PER_MTOK = {k: tuple(v) for k, v in _CFG["price_per_mtok"].items()}
 GROUPS_SHOWN = 8
 EXAMPLES_PER_GROUP = 6
 DESC_CHARS = 450
@@ -179,45 +181,10 @@ SCHEMA = {
 }
 
 # The newsletter's voice (wording from usajobs-weekly's llm.VOICE), set per topic.
-VOICE = ("Voice: dry and a little wry, like a colleague who reads every notice and points out the good bits. "
-         "Short declarative sentences. Let the notice be the joke by describing it exactly; never announce that "
-         "something is funny or odd. No puns, no exclamation marks, and no mocking the people involved. Keep it light: mostly plain, with at most one wry turn.")
+VOICE = _CFG["voice"]
 
 
-PROMPT = """You write the opening paragraph of a weekly email about federal contracting notices posted on
-SAM.gov (solicitations for services, and sources-sought notices, which are market research before a
-solicitation). Readers: reporters covering federal contracting, congressional staff, government contracts
-lawyers. Below the paragraph the email already has the picked-out notices, the planned sole-source awards and
-the largest stated values, with counts computed by code.
-
-Write three or four plain sentences that say what the government is buying this week: concrete specifics from
-the notices, such as what the work is, where, and for which agency or office, drawn from the example notices
-under kinds_of_work_with_the_most_notices_this_week. Good sentences sound like "The Army Corps of Engineers
-is seeking firms to design the Phase II expansion of Puerto Quetzal in Guatemala" or "The U.S. Embassy in
-Riga wants a contractor to cook and serve meals for the Marine Security Guards." At most one sentence may be
-about a notice under picked_out_below. Pick the specifics a reader would find most informative, across
-different kinds of work and agencies.
-
-Rules:
-- Use only what the input says about each notice. No outside knowledge about agencies, firms or programs.
-- Every number, date, dollar figure and name you write must appear in the notices that sentence cites. Write
-  dates as "December 8". Give a dollar figure only if it is that notice's stated_value.
-- Do not count or compare quantities: no "most", "many", "several", "a number of", "majority", "largest",
-  no totals. The page already gives the counts.
-- Say "sole source", "incumbent" or "lowest price technically acceptable" only about a notice that has that
-  value in the input.
-- Don't mention the input, these instructions, or what a notice lacks. No adjectives of judgment
-  (significant, major, notable, key, unusual), no advice to the reader, no exclamation marks, no Markdown.
-
-For each sentence give its text and its sources: the id of every notice the sentence draws on (e.g. "N3",
-"P1"), each with a quote of at least five words copied character for character from that notice's title,
-description_opening or one of its *_quote values, that the sentence rests on.
-
-{voice}
-
-Week:
-{facts}
-"""
+PROMPT = _CFG["prompt"]
 
 
 def call_model(ftext: str, client=None) -> tuple[list[dict], dict]:

@@ -37,6 +37,7 @@ SITE_URL = "https://rfp-watch.abigailhaddad.com"
 GITHUB_REPO = "abigailhaddad/federal-solicitations"
 HF_REPO_ID = "abigailhaddad/federal-solicitations"
 DATASET_URL = f"https://huggingface.co/datasets/{HF_REPO_ID}"
+SAM_DATA_URL = "https://sam.gov/data-services/Contract%20Opportunities/datagov?privacy=Public"
 PROJECT_URL = f"https://github.com/{GITHUB_REPO}"
 ISSUE_URL = f"{PROJECT_URL}/issues/new"
 FEED_ITEMS = 20
@@ -232,48 +233,21 @@ def index_page(posts: list[dict]) -> str:
                        f'<a href="feed.xml">RSS feed</a></p>\n{signup_form()}\n{lst}', home=True)
 
 
-HELD_NAMES = {"relative_importance": "how the evaluation factors compare in importance", "incumbent": "named incumbents"}
-
-
-def held_html() -> str:
-    """A note on the fields read but held back from publishing (fields.HELD), or nothing."""
-    bits = [f"{HELD_NAMES.get(f, f)} in {'solicitations' if t == 'solicitation' else 'sources-sought notices'}"
-            for t, names in fields.HELD.items() for f in sorted(names)]
-    if not bits:
-        return ""
-    return (f"<p><strong>Held back.</strong> Still read and checked each week, but not published until a new check "
-            f"passes: {e('; '.join(bits))}.</p>")
-
-
 def about_page() -> str:
+    # 2026-11-28: one sentence on what is covered and from where, then one link per pipeline step. Models,
+    # counts, dates and thresholds live in the linked files, not here (tests/test_about.py checks).
+    src = f"{PROJECT_URL}/blob/main/src/solicitations"
     body = f"""<h1>About {e(TITLE)}</h1>
-<p>{e(TAGLINE)}.</p>
-<p><strong>What's covered.</strong> Each week, every <em>solicitation</em> on SAM.gov for services, construction
-included (product service codes that start with a letter) and every <em>sources-sought</em> notice (market research before a solicitation)
-with a posting that week. A solicitation number is one notice, read from its latest posting. Not covered:
-solicitations for goods, presolicitations, special notices, and award notices.</p>
-<p><strong>How values are read.</strong> Claude (Haiku) reads each notice's SAM.gov description and attached
-documents and answers a fixed set of questions, quoting the sentence each answer comes from. Code then checks every
-answer: the quote must be in the documents, and the value must pass a rule against its own quote (an "LPTA" value
-needs LPTA wording, a dollar value must be in its sentence with its qualifiers, a per-contract amount or guaranteed
-minimum is not a total, and so on). Answers that fail are dropped, not shown. From the weeks run after November 16,
-2026, a quote on a PDF page must also be in a second, independent reading of that page, and when Claude left the
-evaluation basis empty, code fills it from the notice's own sentence stating it, if every such sentence agrees.</p>
-<p><strong>What's published.</strong> Only fields that passed a sampled check: for each one, about 30 values (or all
-of them, when fewer) were judged against the documents by a separate Claude model against the field's written
-definition. A field that fell short was dropped (for example whether a sources-sought notice says a set-aside is
-being considered: 6 of 30 right). The results are in the <a href="{e(PROJECT_URL)}/tree/main/docs/checks">proof
-files</a>. Those are samples, not a census: expect occasional errors, and check the notice.</p>
-<p><strong>Empty means not found.</strong> Large packages are cut to the parts on these topics before Claude reads
-them, documents hosted elsewhere (PIEE, NECO) and spreadsheets aren't read, and scanned images have no text.
-{e(EVAL_EMPTY)}</p>
-{held_html()}
-<p><strong>The picks</strong> are chosen and written up by Claude (Opus) from the checked values. Code drops a pick
-whose quote isn't in the notice, whose dollar figure isn't the notice's stated value, or that says "sole source",
-"incumbent" or "LPTA" about a notice without that value.</p>
-<p><strong>All the data:</strong> <a href="{e(DATASET_URL)}">huggingface.co/datasets/{e(HF_REPO_ID)}</a>, as Parquet
-and CSV, every value with its quote and where in the documents it is. Code: <a href="{e(PROJECT_URL)}">github.com/{e(GITHUB_REPO)}</a>.
-Spotted a wrong value? <a href="{ISSUE_URL}">Open an issue</a>. No JavaScript, no cookies, no trackers.</p>"""
+<p>Each week's services solicitations and sources-sought notices on SAM.gov, from SAM.gov's
+<a href="{e(SAM_DATA_URL)}">Contract Opportunities files</a>, with values read from their documents by Claude
+and checked in code.</p>
+<ul>
+<li>Data: <a href="{e(SAM_DATA_URL)}">SAM.gov Contract Opportunities</a>; results:
+<a href="{e(DATASET_URL)}">huggingface.co/datasets/{e(HF_REPO_ID)}</a></li>
+<li>Selection: <a href="{e(src)}/weekly.py">weekly.py</a> (which notices), <a href="{e(src)}/digest.py">digest.py</a> (the picks)</li>
+<li>Claude: <a href="{e(src)}/prompts.yaml">prompts.yaml</a>, <a href="{e(src)}/fields.py">fields.py</a> (the questions)</li>
+<li>Checks: <a href="{e(src)}/check.py">check.py</a>, <a href="{e(PROJECT_URL)}/tree/main/docs/checks">proof files</a></li>
+</ul>"""
     return page(f"About · {TITLE}", body)
 
 

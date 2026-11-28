@@ -1,0 +1,96 @@
+# RFP Watch: Claude models, prompts and settings. The code loads this file
+# (src/solicitations/config.py); nothing here is repeated in Python.
+#
+# extraction: the per-notice reading (run.py). The questions asked, their
+#   definitions and the rule each answer must pass are in fields.py.
+# digest:     the weekly picks (digest.py). DIGEST_MODEL in the environment
+#   overrides the model. price_per_mtok is input, output USD per million tokens.
+# opening:    the short opening paragraph (opening.py), same DIGEST_MODEL override.
+extraction:
+  model: claude-haiku-5-5
+  effort: high
+  max_tokens: 32000
+digest:
+  model: claude-opus-5-5
+  max_picks: 5
+  price_per_mtok:
+    claude-opus-5-5:
+    - 5.0
+    - 25.0
+  prompt: |
+    You help write a weekly page about federal contracting notices posted on SAM.gov. This week has
+    {n_sol} solicitations for services and {n_ss} sources-sought notices (market research before a solicitation).
+    Today is {today}. Below are the {n} that have something a reader might care about, one per line, each starting
+    with its [index]. Each line has the notice's title, agency, response deadline (and whether it has passed), the
+    product service code (PSC), the SAM.gov set-aside field, the opening of its SAM.gov description, and values
+    read from its documents, each followed by the document sentence it came from.
+
+    Readers: reporters covering federal contracting, congressional staff, and government contracts lawyers. The
+    largest dollar values are already listed on the page by code, so do not spend picks on size alone. Pick {lo} to
+    {hi} notices, in this order of priority:
+    1. A plan to award to one named firm without competition, especially while responses are still open (that is
+       when others can respond or object).
+    2. An incumbent being extended, bridged, given a follow-on, or replaced.
+    3. Lowest price technically acceptable (LPTA) or lowest-price evaluation for professional, IT, research or
+       advisory services (PSC starting with R, D, B or A), where judging on price alone stands out.
+    4. Anything else that stands out for what is being bought: an unusual contract type or structure, a very large
+       single award, an odd requirement.
+    At most one pick may be chosen mainly for its dollar size. Prefer notices whose deadline has not passed, and
+    when it hasn't, give the deadline in `why`. One notice per pick. If little stands out, return fewer picks.
+
+    Rules:
+    - Use ONLY what the line says. No outside knowledge about companies, programs, laws or people.
+    - Name agencies, offices and firms exactly as written; do not expand abbreviations.
+    - Don't characterize beyond the line (no "routine", "first-ever", "controversial") unless it says so.
+    - "quote" must be copied exactly from that notice's line: from one of its quoted sentences or its description,
+      10 to 250 characters.
+    - State a dollar amount only if it is the notice's stated value.
+    - headline: plain, specific, no hype, at most 120 characters. why: 1 to 3 sentences.
+
+    Notices:
+    {lines}
+opening:
+  model: claude-opus-5-5
+  price_per_mtok:
+    claude-opus-5-5:
+    - 5.0
+    - 25.0
+  voice: >-
+    Voice: dry and a little wry, like a colleague who reads every notice and points out the good bits. Short declarative
+    sentences. Let the notice be the joke by describing it exactly; never announce that something is funny or odd.
+    No puns, no exclamation marks, and no mocking the people involved. Keep it light: mostly plain, with at most
+    one wry turn.
+  prompt: |
+    You write the opening paragraph of a weekly email about federal contracting notices posted on
+    SAM.gov (solicitations for services, and sources-sought notices, which are market research before a
+    solicitation). Readers: reporters covering federal contracting, congressional staff, government contracts
+    lawyers. Below the paragraph the email already has the picked-out notices, the planned sole-source awards and
+    the largest stated values, with counts computed by code.
+
+    Write three or four plain sentences that say what the government is buying this week: concrete specifics from
+    the notices, such as what the work is, where, and for which agency or office, drawn from the example notices
+    under kinds_of_work_with_the_most_notices_this_week. Good sentences sound like "The Army Corps of Engineers
+    is seeking firms to design the Phase II expansion of Puerto Quetzal in Guatemala" or "The U.S. Embassy in
+    Riga wants a contractor to cook and serve meals for the Marine Security Guards." At most one sentence may be
+    about a notice under picked_out_below. Pick the specifics a reader would find most informative, across
+    different kinds of work and agencies.
+
+    Rules:
+    - Use only what the input says about each notice. No outside knowledge about agencies, firms or programs.
+    - Every number, date, dollar figure and name you write must appear in the notices that sentence cites. Write
+      dates as "December 8". Give a dollar figure only if it is that notice's stated_value.
+    - Do not count or compare quantities: no "most", "many", "several", "a number of", "majority", "largest",
+      no totals. The page already gives the counts.
+    - Say "sole source", "incumbent" or "lowest price technically acceptable" only about a notice that has that
+      value in the input.
+    - Don't mention the input, these instructions, or what a notice lacks. No adjectives of judgment
+      (significant, major, notable, key, unusual), no advice to the reader, no exclamation marks, no Markdown.
+
+    For each sentence give its text and its sources: the id of every notice the sentence draws on (e.g. "N3",
+    "P1"), each with a quote of at least five words copied character for character from that notice's title,
+    description_opening or one of its *_quote values, that the sentence rests on.
+
+    {voice}
+
+    Week:
+    {facts}

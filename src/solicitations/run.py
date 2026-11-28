@@ -14,10 +14,11 @@ from pathlib import Path
 from federal_ja.analysis import llm
 
 from . import fields, prepare
+from .config import CONFIG
 
-MODEL = "claude-haiku-5-5"
-EFFORT = "high"
-MAX_TOKENS = 32_000
+MODEL = CONFIG["extraction"]["model"]          # prompts.yaml
+EFFORT = CONFIG["extraction"]["effort"]
+MAX_TOKENS = CONFIG["extraction"]["max_tokens"]
 EST_OUTPUT_TOKENS = 4_500   # p90 of measured output per notice was ~4,300 (solicitations)
 
 
