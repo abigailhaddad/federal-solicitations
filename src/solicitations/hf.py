@@ -184,7 +184,7 @@ per-award ceiling published as the ceiling) and two lost their formatting ("$" a
 restores. The blanks sample for `stated_value` was drawn before the per-contract and minimum rules were added.
 
 The checks above were made on the week of 2026-11-02; later weeks are checked by sample as they are added
-(see the Changes section of the repository README).
+(the per-field samples and scorecard: [docs/checks]({PROJECT_URL}/tree/main/docs/checks)).
 
 **Fields asked for and not published** (failed their check): {"; ".join(dropped)}.
 """ + (f"""
