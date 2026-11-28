@@ -13,7 +13,7 @@ Each week's federal services solicitations and sources-sought notices on SAM.gov
 ## How it works
 
 - Weekly run, end to end: [weekly.py](src/solicitations/weekly.py), scheduled by [weekly.yml](.github/workflows/weekly.yml)
-- Prompts and model settings: [prompts.yaml](src/solicitations/prompts.yaml); fields and their rules: [fields.py](src/solicitations/fields.py)
+- Prompts and model settings, and every word of the email, website and feed (`text:`, including the name, which is the Buttondown tag): [prompts.yaml](src/solicitations/prompts.yaml); fields and their rules: [fields.py](src/solicitations/fields.py)
 - Checks: [check.py](src/solicitations/check.py) and the samples in [sample.py](src/solicitations/sample.py)
 - Post, website and email: [digest.py](src/solicitations/digest.py), [site.py](src/solicitations/site.py), [email.py](src/solicitations/email.py); the site is deployed by [deploy.yml](.github/workflows/deploy.yml)
 - Shared SAM.gov client, text extraction and quote matching: [federal-ja-documents](https://github.com/abigailhaddad/federal-ja-documents), pinned in [pyproject.toml](pyproject.toml)

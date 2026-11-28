@@ -1,4 +1,4 @@
-# RFP Watch: Claude models, prompts and settings. The code loads this file
+# RFP Watch: Claude models, prompts and settings, and the reader text. The code loads this file
 # (src/solicitations/config.py); nothing here is repeated in Python.
 #
 # extraction: the per-notice reading (run.py). The questions asked, their
@@ -94,3 +94,117 @@ opening:
 
     Week:
     {facts}
+
+# text: every word a reader sees in the email (email.py), on the site and in the RSS feed (site.py). The name
+# is also the Buttondown topic tag and the sign-up form's tag. Site values are HTML and email values Markdown;
+# {placeholders} are filled by the code (already escaped). A value that starts with a space or " · " is added to
+# the text before it. tests/test_copy.py fails if a value is also typed into the code or unused.
+text:
+  name: RFP Watch
+  tagline: >-
+    Federal services and construction solicitations and sources-sought notices on SAM.gov, each week: how offers
+    will be judged, contract types, stated values, named incumbents{incumbent_note} and planned sole-source awards,
+    every value with the sentence it came from
+  tagline_incumbent_note: " (sources-sought notices)"
+  eval_empty: An empty evaluation basis means it was not found in the notice, not that the notice states none.
+  eval_labels:
+    lpta: lowest price technically acceptable
+    tradeoff: best-value tradeoff
+    highest_technically_rated: highest technically rated
+    lowest_price: lowest price
+    other: other
+  notice_link: Notice on SAM.gov
+  # the email
+  subject: "{name}: week of {week}"
+  subject_pick: " — {headline}"
+  email_intro: >-
+    Federal services and construction solicitations and sources-sought notices posted on SAM.gov, {week}. [Read it
+    on the web]({url}).
+  email_due: " · responses due {date}"
+  email_sole_heading: Planned sole-source awards, responses still open
+  email_sole_due: ", responses due {date}"
+  email_closed: "{n} whose response period has closed"
+  email_picked: "{n} picked out above"
+  email_and: " and "
+  email_not_listed: "Not listed here: {left} (planned sole-source awards; all are on [the web page]({url}))."
+  email_largest_heading: The {n} largest stated values
+  email_everything: "[Everything this week]({url}), with sources."
+  email_how_line: "Written with Claude. [How this is made]({site_url}/about) · [Code]({project_url})"
+  # the site and feed
+  signup_label: Get it by email every Monday
+  signup_placeholder: you@example.com
+  subscribe: Subscribe
+  nav_past: Past weeks
+  nav_about: About
+  nav_rss: RSS
+  footer: |-
+    Picks chosen and written up by Claude. Every value, count and list comes from the notices'
+    documents, each value with the sentence it came from; check the notice on SAM.gov before relying on anything.
+  footer_dataset: All the data (Hugging Face)
+  footer_report: Report a problem (GitHub issue)
+  kind_sources_sought: Sources sought
+  kind_solicitation: Solicitation
+  fact_due: responses due {date}
+  fact_set_aside: "set-aside on SAM.gov: {value}"
+  fact_evaluation: "evaluation: {value}"
+  fact_contract_type: "contract type: {value}"
+  fact_value: "stated value: {value}"
+  fact_value_what: " ({what})"
+  quote_source: — from the notice
+  item_due: " · due {date}"
+  incumbents_all: "{n} notices name a current or previous contractor. "
+  incumbents_sources_sought: "{n} sources-sought notices name a current or previous contractor. "
+  post_lede: >-
+    Every services and construction solicitation and sources-sought notice with a posting on SAM.gov from {week}:
+    {solicitations} solicitations and {sources_sought} sources-sought notices. Values are read from each notice's
+    documents and checked against them; an empty value means it wasn't found.
+  post_judged: "How offers will be judged, where found in the solicitation ({found} of {n}): "
+  post_sole_source: "{n} sources-sought notices say the agency plans to award to one named firm. "
+  post_values: "{n} notices state a dollar value."
+  no_picks: Nothing picked out this week.
+  largest_heading: Largest stated values
+  largest_note: >-
+    The ten largest dollar values stated this week, as written (sorted by the first dollar figure).
+  open: " · <strong>responses still open</strong>"
+  closed: " · responses closed"
+  sole_heading: Planned sole-source awards ({n})
+  sole_note: >-
+    Sources-sought notices that say the agency intends to award, or is considering awarding, to one named firm. Open
+    or closed as of {date}.
+  incumbent_who_all: Notices that name
+  incumbent_who_sources_sought: Sources-sought notices that name
+  incumbent_heading: Named incumbents ({n})
+  incumbent_note: "{who} a current or previous contractor, or contract, for this work."
+  values_heading: Stated values ({n})
+  values_note: >-
+    As written in the notice, largest first (sorted by the first dollar figure; read the sentence for what it
+    covers).
+  no_document_text: >-
+    {n} of these notices had no attached document text to read (no attachments, documents hosted on another site
+    such as PIEE, or scanned images); only their SAM.gov description was read. Every notice, with every value and
+    its quote, is in the <a href="{dataset_url}">dataset</a>.
+  older: ← Older
+  newer: Newer →
+  week_of: Week of {week}
+  post_heading: "{name}: week of {week}"
+  index_no_picks: nothing picked out
+  index_count: "{notices} notices, {picks} picks"
+  index_empty: No posts yet.
+  rss_feed: RSS feed
+  about_title: About · {name}
+  about_heading: About {name}
+  about_intro: |-
+    Each week's services solicitations and sources-sought notices on SAM.gov, from SAM.gov's
+    <a href="{sam_data_url}">Contract Opportunities files</a>, with values read from their documents by Claude
+    and checked in code.
+  about_data: |-
+    Data: <a href="{sam_data_url}">SAM.gov Contract Opportunities</a>; results:
+    <a href="{dataset_url}">huggingface.co/datasets/{hf_repo}</a>
+  about_selection: >-
+    Selection: <a href="{src}/weekly.py">weekly.py</a> (which notices), <a href="{src}/digest.py">digest.py</a> (the
+    picks)
+  about_claude: "Claude: <a href=\"{src}/prompts.yaml\">prompts.yaml</a>, <a href=\"{src}/fields.py\">fields.py</a> (the questions)"
+  about_checks: "Checks: <a href=\"{src}/check.py\">check.py</a>, <a href=\"{project_url}/tree/main/docs/checks\">proof files</a>"
+  feed_description: "{tagline}."
+  not_found_title: Not found · {name}
+  not_found: Not found

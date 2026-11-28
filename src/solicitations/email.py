@@ -18,11 +18,11 @@ from topic_mail import send
 
 from .digest import scrub_post
 from .opening import kept_text
-from .site import PROJECT_URL, SITE_URL, TITLE, date_label, week_label
+from .site import PROJECT_URL, SITE_URL, TITLE, T, date_label, week_label
 
-TOPIC = "RFP Watch"
+TOPIC = TITLE   # the Buttondown tag: text.name in prompts.yaml
 # The email's last line (2026-11-28). Claude reads every notice's values and writes the opening and picks.
-HOW_LINE = f"Written with Claude. [How this is made]({SITE_URL}/about) · [Code]({PROJECT_URL})"
+HOW_LINE = T["email_how_line"].format(site_url=SITE_URL, project_url=PROJECT_URL)
 
 
 def md(s) -> str:
@@ -61,35 +61,34 @@ def body(p: dict) -> str:
     url = f"{SITE_URL}/posts/{p['week_start']}"
     lead = kept_text(p)   # the checked opening on what the week's notices are buying (opening.py), if it passed
     out = ([md(lead), ""] if lead else []) + [
-        f"Federal services and construction solicitations and sources-sought notices posted on SAM.gov, {week_label(p)}. "
-        f"[Read it on the web]({url}).", ""]
+        T["email_intro"].format(week=week_label(p), url=url), ""]
     for i, x in enumerate(p["picks"], 1):
         n = x["notice"]
         out += [f"## {i}. {md(x['headline'])}", "",
                 f"**{md(n['title'])}** · {md(n.get('sub_tier') or n.get('agency'))} · {md(n.get('office'))}", "",
                 md(x["why"]), "", f"> “{md(x['quote'])}”", "",
-                f"[Notice on SAM.gov]({n['sam_link']})" + (f" · responses due {date_label(n['response_deadline'])}" if n.get("response_deadline") else ""), ""]
+                f"[{T['notice_link']}]({n['sam_link']})" + (T["email_due"].format(date=date_label(n['response_deadline'])) if n.get("response_deadline") else ""), ""]
     # What the email lists (the web page lists everything; see email_lists):
     ss, n_closed, n_picked = email_sole_source(p)
     if ss:
-        out += ["## Planned sole-source awards, responses still open", ""]
+        out += [f"## {T['email_sole_heading']}", ""]
         for n in ss:
-            due = f", responses due {date_label(n['response_deadline'])}" if n.get("response_deadline") else ""
+            due = T["email_sole_due"].format(date=date_label(n['response_deadline'])) if n.get("response_deadline") else ""
             out.append(f"- **{md(n['sole_source_intent'])}**: [{md(short(n['title']))}]({n['sam_link']}), {md(n.get('sub_tier') or n.get('agency'))}{due}")
         out.append("")
-    left = [f"{n_closed} whose response period has closed" if n_closed else "",
-            f"{n_picked} picked out above" if n_picked else ""]
+    left = [T["email_closed"].format(n=n_closed) if n_closed else "",
+            T["email_picked"].format(n=n_picked) if n_picked else ""]
     left = [x for x in left if x]
     if left:
-        out += [f"Not listed here: {' and '.join(left)} (planned sole-source awards; all are on [the web page]({url})).", ""]
+        out += [T["email_not_listed"].format(left=T["email_and"].join(left), url=url), ""]
     lv = (L.get("largest_values") or [])[:EMAIL_LARGEST]
     if lv:
-        out += [f"## The {len(lv)} largest stated values", ""]
+        out += ["## " + T["email_largest_heading"].format(n=len(lv)), ""]
         out += [f"- **{md(n['stated_value'])}**: [{md(short(n['title']))}]({n['sam_link']}), {md(n.get('sub_tier') or n.get('agency'))}" for n in lv]
         out.append("")
     # The counts (how offers will be judged, notices per field) are on the web page, not in the email. 2026-11-28:
     # one short line points there; how the values are read and checked is on the about page (HOW_LINE).
-    out += [f"[Everything this week]({url}), with sources.", "", HOW_LINE]
+    out += [T["email_everything"].format(url=url), "", HOW_LINE]
     return "\n".join(out)
 
 
@@ -103,7 +102,8 @@ def main(argv=None) -> int:
     ap.add_argument("--print", action="store_true", help="print the email and exit")
     a = ap.parse_args(argv)
     p = scrub_post(json.loads(a.post.read_text()))   # fields held from publishing (fields.HELD) never go out
-    subject = f"{TITLE}: week of {week_label(p)}" + (f" — {p['picks'][0]['headline']}" if p["picks"] else "")
+    subject = (T["subject"].format(name=TITLE, week=week_label(p))
+               + (T["subject_pick"].format(headline=p['picks'][0]['headline']) if p["picks"] else ""))
     text = body(p)
     if a.print:
         print(subject + "\n\n" + text)

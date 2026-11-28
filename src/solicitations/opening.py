@@ -58,8 +58,7 @@ PSC_GROUPS = {
 }
 PRODUCTS = "Products and Equipment"
 VALUE_FIELDS = ("sole_source_intent", "incumbent", "stated_value", "evaluation_basis")
-EVAL_LABELS = {"lpta": "lowest price technically acceptable", "tradeoff": "best-value tradeoff",
-               "highest_technically_rated": "highest technically rated", "lowest_price": "lowest price", "other": "other"}
+EVAL_LABELS = CONFIG["text"]["eval_labels"]   # prompts.yaml
 
 
 # ── facts ─────────────────────────────────────────────────────────────────

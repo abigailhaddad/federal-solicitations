@@ -58,9 +58,7 @@ SCHEMA = {
     "required": ["picks"], "additionalProperties": False,
 }
 
-LABELS = {"lpta": "lowest price technically acceptable", "tradeoff": "best-value tradeoff",
-          "highest_technically_rated": "highest technically rated", "lowest_price": "lowest price",
-          "other": "other"}
+LABELS = CONFIG["text"]["eval_labels"]   # prompts.yaml
 
 
 def norm(s) -> str:
