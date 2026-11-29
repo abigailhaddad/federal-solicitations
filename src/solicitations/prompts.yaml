@@ -121,6 +121,8 @@ text:
     Federal services and construction solicitations and sources-sought notices posted on SAM.gov, {week}. [Read it
     on the web]({url}).
   email_due: " · responses due {date}"
+  email_naics: "NAICS {code}"
+  email_set_aside: "set-aside: {value}"
   email_sole_heading: Planned sole-source awards, responses still open
   email_sole_due: ", responses due {date}"
   email_closed: "{n} whose response period has closed"

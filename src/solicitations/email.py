@@ -45,6 +45,16 @@ def ref(n: dict) -> str:
     return f"[{md(n.get('solicitation_number') or T['notice_link'])}]({n['sam_link']}) {md(short(n['title']))}"
 
 
+def pick_meta(n: dict) -> str:
+    """A pick's line under its headline: agency · notice type · NAICS · set-aside, each only when the notice has it
+    (SAM's "No Set aside used" counts as none, as on the web page). 2026-11-29: replaces the notice's all-caps title."""
+    aside = n.get("set_aside_sam")
+    parts = [n.get("sub_tier") or n.get("agency"), n.get("notice_type"),
+             T["email_naics"].format(code=n["naics"]) if n.get("naics") else None,
+             T["email_set_aside"].format(value=aside) if aside and aside != "No Set aside used" else None]
+    return " · ".join(md(x) for x in parts if x)
+
+
 def email_sole_source(p: dict) -> tuple[list[dict], int, int]:
     """The planned sole-source awards the email lists: those whose response deadline has not passed as of the
     post's date (or has none) and that are not already a pick. Returns (listed, closed, picked)."""
@@ -86,7 +96,7 @@ def body(p: dict) -> str:
         elif i == 1:
             out += [f"## {T['email_also_heading']}", ""]
         out += [f"### {md(x['headline'])}", "",
-                f"**{md(n['title'])}** · {md(n.get('sub_tier') or n.get('agency'))} · {md(n.get('office'))}", "",
+                pick_meta(n), "",
                 md(x["why"]), "",
                 f"[{T['notice_link']}]({n['sam_link']})" + (T["email_due"].format(date=date_label(n['response_deadline'])) if n.get("response_deadline") else ""), ""]
     # What the email lists (the web page lists everything; see email_lists):

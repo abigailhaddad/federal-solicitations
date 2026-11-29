@@ -181,3 +181,20 @@ def test_a_pick_among_the_largest_values_is_not_repeated():
     b = email.body(p)
     assert b.count(big["sam_link"]) == 1
     assert "Not listed here: 1 picked out above." in b
+
+
+def test_pick_line_is_agency_type_naics_set_aside_not_the_title():
+    # 2026-11-29: under each pick's headline, agency · notice type · NAICS · set-aside (only the parts the notice has),
+    # in place of the notice's all-caps SAM title
+    n = {"title": "CNSP AND ATGPAC SURFACE FORCE TRAINING", "agency": "DEPT OF DEFENSE", "sub_tier": "DEPT OF THE NAVY",
+         "office": "NAVSUP FLT LOG CTR  SAN DIEGO", "notice_type": "Sources Sought", "naics": "541330",
+         "set_aside_sam": "Small Business Set Aside - Total"}
+    assert email.pick_meta(n) == ("DEPT OF THE NAVY · Sources Sought · NAICS 541330 · set-aside: Small Business Set "
+                                  "Aside - Total")
+    assert email.pick_meta({**n, "set_aside_sam": "No Set aside used", "naics": None, "sub_tier": None}) == \
+        "DEPT OF DEFENSE · Sources Sought"
+    p = json.loads(POST.read_text())
+    body = email.body(p)
+    for x in p["picks"]:
+        assert f"**{email.md(x['notice']['title'])}**" not in body
+        assert email.pick_meta(x["notice"]) in body
