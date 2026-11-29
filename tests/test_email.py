@@ -101,3 +101,17 @@ def test_email_ending_is_two_short_lines():
         assert tail == [f"[Everything this week]({site.SITE_URL}/posts/{p['week_start']}), with sources.", "",
                         "Written with Claude. [How this is made](https://rfp-watch.abigailhaddad.com/about) · "
                         "[Code](https://github.com/abigailhaddad/federal-solicitations)"]
+
+
+def test_email_has_no_quotes():
+    # 2026-11-28 house rule: no quotes in the email; each pick's quote stays on the web page
+    from solicitations import site
+    for p in site.load_posts():
+        b = email.body(p)
+        assert not any(line.startswith(">") for line in b.splitlines())
+        for x in p["picks"]:
+            assert md_quote(x) not in b
+
+
+def md_quote(x):
+    return email.md(x["quote"])

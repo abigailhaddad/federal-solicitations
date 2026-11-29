@@ -66,7 +66,7 @@ def body(p: dict) -> str:
         n = x["notice"]
         out += [f"## {i}. {md(x['headline'])}", "",
                 f"**{md(n['title'])}** · {md(n.get('sub_tier') or n.get('agency'))} · {md(n.get('office'))}", "",
-                md(x["why"]), "", f"> “{md(x['quote'])}”", "",
+                md(x["why"]), "",
                 f"[{T['notice_link']}]({n['sam_link']})" + (T["email_due"].format(date=date_label(n['response_deadline'])) if n.get("response_deadline") else ""), ""]
     # What the email lists (the web page lists everything; see email_lists):
     ss, n_closed, n_picked = email_sole_source(p)
