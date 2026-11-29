@@ -2,7 +2,8 @@
 # Hugging Face dataset, the week's post built and deployed, and the email sent. See src/solicitations/weekly.py.
 #
 # Secrets: ANTHROPIC_API_KEY, ANTHROPIC_WORKSPACE_ID (optional), HF_TOKEN (write), CLOUDFLARE_API_TOKEN and
-# CLOUDFLARE_ACCOUNT_ID (Pages deploy), BUTTONDOWN_API_KEY (the Federal Data Stories list; optional: no email without it).
+# CLOUDFLARE_ACCOUNT_ID (Pages deploy), BUTTONDOWN_API_KEY (the Federal Data Stories list; a publishing run fails
+# without it).
 # Repository variable RFP_EMAIL_SEND=true makes the run send; otherwise it saves a checked draft.
 name: Weekly run
 
@@ -119,8 +120,13 @@ jobs:
           exit 1
 
       - name: Send the email
-        if: (github.event_name == 'schedule' || inputs.publish) && env.BUTTONDOWN_API_KEY != ''
+        if: github.event_name == 'schedule' || inputs.publish
         run: |
+          # A missing key fails the run (it used to skip this step silently, so a week could go unsent unnoticed).
+          if [ -z "$BUTTONDOWN_API_KEY" ]; then
+            echo "::error::BUTTONDOWN_API_KEY is not set: no email was sent or drafted." >&2
+            exit 1
+          fi
           post="$(ls data/posts/[0-9]*.json | grep -v replaced | sort | tail -1)"
           if [ "${{ vars.RFP_EMAIL_SEND }}" = "true" ]; then
             uv run python -m solicitations.email "$post" --send
