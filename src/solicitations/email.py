@@ -30,12 +30,18 @@ def md(s) -> str:
 
 
 EMAIL_LARGEST = 3   # the email lists the three largest stated values; the web page lists ten
-TITLE_CHARS = 90    # list items in the email show the notice title up to this length; the link has the rest
+TITLE_CHARS = 90    # list items in the email show the notice title up to this length, as plain text
 
 
 def short(t) -> str:
     t = " ".join(str(t or "").split())
     return t if len(t) <= TITLE_CHARS else t[:TITLE_CHARS].rsplit(" ", 1)[0].rstrip(",;:-") + "…"
+
+
+def ref(n: dict) -> str:
+    """A list item's notice: its solicitation number as the link, then the short title as plain text
+    (2026-11-28 house rule: link a short ID, never a whole title)."""
+    return f"[{md(n.get('solicitation_number') or T['notice_link'])}]({n['sam_link']}) {md(short(n['title']))}"
 
 
 def email_sole_source(p: dict) -> tuple[list[dict], int, int]:
@@ -74,7 +80,7 @@ def body(p: dict) -> str:
         out += [f"## {T['email_sole_heading']}", ""]
         for n in ss:
             due = T["email_sole_due"].format(date=date_label(n['response_deadline'])) if n.get("response_deadline") else ""
-            out.append(f"- **{md(n['sole_source_intent'])}**: [{md(short(n['title']))}]({n['sam_link']}), {md(n.get('sub_tier') or n.get('agency'))}{due}")
+            out.append(f"- **{md(n['sole_source_intent'])}**: {ref(n)}, {md(n.get('sub_tier') or n.get('agency'))}{due}")
         out.append("")
     left = [T["email_closed"].format(n=n_closed) if n_closed else "",
             T["email_picked"].format(n=n_picked) if n_picked else ""]
@@ -84,7 +90,7 @@ def body(p: dict) -> str:
     lv = (L.get("largest_values") or [])[:EMAIL_LARGEST]
     if lv:
         out += ["## " + T["email_largest_heading"].format(n=len(lv)), ""]
-        out += [f"- **{md(n['stated_value'])}**: [{md(short(n['title']))}]({n['sam_link']}), {md(n.get('sub_tier') or n.get('agency'))}" for n in lv]
+        out += [f"- **{md(n['stated_value'])}**: {ref(n)}, {md(n.get('sub_tier') or n.get('agency'))}" for n in lv]
         out.append("")
     # The counts (how offers will be judged, notices per field) are on the web page, not in the email. 2026-11-28:
     # one short line points there; how the values are read and checked is on the about page (HOW_LINE).

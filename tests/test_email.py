@@ -115,3 +115,26 @@ def test_email_has_no_quotes():
 
 def md_quote(x):
     return email.md(x["quote"])
+
+
+def test_list_items_link_the_solicitation_number_not_the_title():
+    # 2026-11-28 house rule: each list item links a short ID (the solicitation number); the title follows as
+    # plain text, never as link text
+    import re
+    p = email.scrub_post(json.loads(Path("data/posts/2026-11-16.json").read_text()))
+    b = email.body(p)
+    listed, _, _ = email.email_sole_source(p)
+    items = [line for line in b.splitlines() if line.startswith("- ")]
+    assert len(items) == len(listed) + 3
+    for line in items:
+        links = re.findall(r"\[([^\]]*)\]\((https://sam\.gov/[^)]*)\)", line)
+        assert len(links) == 1, line
+        text, url = links[0]
+        n = next(n for k in ("sole_source_intent", "largest_values") for n in p["lists"][k] if n["sam_link"] == url)
+        assert text == email.md(n["solicitation_number"]), line
+        assert email.md(email.short(n["title"])) in line.split(url + ")", 1)[1], line
+
+
+def test_list_item_without_a_solicitation_number_links_the_notice():
+    n = {"title": "A title", "sam_link": "https://sam.gov/opp/x/view", "solicitation_number": None}
+    assert email.ref(n) == "[Notice on SAM.gov](https://sam.gov/opp/x/view) A title"
