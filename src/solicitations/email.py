@@ -14,15 +14,16 @@ import json
 import sys
 from pathlib import Path
 
-from topic_mail import send
+from topic_mail import footer, send
 
 from .digest import scrub_post
 from .opening import kept_text
 from .site import PROJECT_URL, SITE_URL, TITLE, T, date_label, week_label
 
 TOPIC = TITLE   # the Buttondown tag: text.name in prompts.yaml
-# The email's last line (2026-11-28). Claude reads every notice's values and writes the opening and picks.
-HOW_LINE = T["email_how_line"].format(site_url=SITE_URL, project_url=PROJECT_URL)
+# The email's last line (2026-11-28): topic_mail's footer, linking this site's about page. Always "Written with
+# Claude.": Claude reads every notice's values and writes the opening and picks.
+HOW_LINE = footer(f"{SITE_URL}/about", PROJECT_URL, claude=True)
 
 
 def md(s) -> str:

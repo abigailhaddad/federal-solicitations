@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 
 import pytest
+from topic_mail import checks
 
 from solicitations import email
 
@@ -88,9 +89,8 @@ def test_email_ends_with_the_how_this_is_made_line():
     posts = site.load_posts()
     assert posts
     for p in posts:
-        assert email.body(p).splitlines()[-1] == (
-            "Written with Claude. [How this is made](https://rfp-watch.abigailhaddad.com/about) · "
-            "[Code](https://github.com/abigailhaddad/federal-solicitations)")
+        assert not checks.footer_problems(email.body(p), "https://rfp-watch.abigailhaddad.com/about",
+                                          "https://github.com/abigailhaddad/federal-solicitations", claude=True)
 
 
 def test_email_ending_is_two_short_lines():

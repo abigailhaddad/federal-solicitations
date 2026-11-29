@@ -1,10 +1,13 @@
-"""The weekly workflow's email and failure-notice wiring (2026-11-28 review)."""
+"""The weekly workflow's email and failure-notice wiring (2026-11-28 review). 2026-11-29: the email's arguments come
+from topic-mail's send-mode action, and failures open issues through its notify workflow."""
 from pathlib import Path
 
 import yaml
 
 WF = yaml.safe_load((Path(__file__).resolve().parent.parent / ".github/workflows/weekly.yml").read_text())
 STEPS = WF["jobs"]["week"]["steps"]
+TOPIC_MAIL = "abigailhaddad/topic-mail/.github/"
+PIN = "@3d09370"
 
 
 def step(name):
@@ -15,20 +18,33 @@ def test_missing_buttondown_key_fails_the_run_instead_of_skipping_the_email():
     # the email step used to be guarded by `env.BUTTONDOWN_API_KEY != ''`, so a missing secret skipped it silently
     s = step("Send the email")
     assert "BUTTONDOWN_API_KEY" not in s["if"]
-    run = s["run"]
+    assert s["if"] == "github.event_name == 'schedule' || inputs.publish"
+    run = s["with"]["run"]
     guard = run.index('if [ -z "$BUTTONDOWN_API_KEY" ]')
     assert "exit 1" in run[guard:run.index("fi", guard)]
     assert guard < run.index("solicitations.email")
+    assert s["with"].get("skip-if-unconfigured", "false") == "false"
+
+
+def test_email_sends_only_with_rfp_email_send():
+    # scheduled runs and publishing dispatches both send with RFP_EMAIL_SEND "true", else save a draft
+    s = step("Send the email")
+    assert s["uses"] == TOPIC_MAIL + "actions/send-mode" + PIN
+    w = s["with"]
+    assert w["automatic-events"] == "schedule workflow_dispatch"
+    assert w["send-enabled"] == "${{ vars.RFP_EMAIL_SEND }}"
+    assert w["send-args"] == "--send" and w["draft-args"] == "none"
+    assert 'uv run python -m solicitations.email "$post" "$@"' in w["run"]
 
 
 def test_failed_or_cancelled_publishing_run_opens_an_issue_from_a_separate_job():
     # a step with `if: failure()` inside the job never ran on a timeout or cancel; a separate job does
     n = WF["jobs"]["notify"]
-    assert n["needs"] == "week" and n["permissions"] == {"issues": "write"}
-    cond = n["if"]
-    assert "always()" in cond and "needs.week.result == 'failure'" in cond and "needs.week.result == 'cancelled'" in cond
-    assert "github.event_name == 'schedule' || inputs.publish" in cond   # not --no-publish test dispatches
-    run = n["steps"][0]["run"]
-    assert "gh issue comment" in run and "gh issue create" in run and 'title="Weekly run failed"' in run
+    assert n["uses"] == TOPIC_MAIL + "workflows/notify.yml" + PIN
+    assert n["needs"] == "week" and n["permissions"] == {"issues": "write"} and n["if"] == "always()"
+    w = n["with"]
+    assert w["result"] == "${{ needs.week.result }}" and w["title"] == "Weekly run failed"
+    assert w["test"] == "${{ !inputs.publish }}"   # not --no-publish test dispatches
+    assert w["body_suffix"].startswith(". The run's log and check samples are attached as weekly-${{ github.run_id }}.")
     assert not any("if" in s and "failure()" in s["if"] for s in STEPS)
     assert WF["permissions"] == {"contents": "write", "issues": "write"}

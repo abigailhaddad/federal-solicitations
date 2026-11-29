@@ -4,7 +4,8 @@
 # Secrets: ANTHROPIC_API_KEY, ANTHROPIC_WORKSPACE_ID (optional), HF_TOKEN (write), CLOUDFLARE_API_TOKEN and
 # CLOUDFLARE_ACCOUNT_ID (Pages deploy), BUTTONDOWN_API_KEY (the Federal Data Stories list; a publishing run fails
 # without it).
-# Repository variable RFP_EMAIL_SEND=true makes the run send; otherwise it saves a checked draft.
+# Repository variable RFP_EMAIL_SEND=true makes the run send; otherwise it saves a checked draft. The email's
+# arguments come from topic-mail's send-mode action; a failed run opens an issue through its notify workflow.
 name: Weekly run
 
 on:
@@ -119,36 +120,36 @@ jobs:
           echo "::error::Failed to push the weekly post after retries." >&2
           exit 1
 
+      # send-mode: scheduled runs and publishing dispatches both send with RFP_EMAIL_SEND "true" (--send), else save
+      # a checked draft (no arguments). This workflow has no example or mode input.
       - name: Send the email
         if: github.event_name == 'schedule' || inputs.publish
-        run: |
-          # A missing key fails the run (it used to skip this step silently, so a week could go unsent unnoticed).
-          if [ -z "$BUTTONDOWN_API_KEY" ]; then
-            echo "::error::BUTTONDOWN_API_KEY is not set: no email was sent or drafted." >&2
-            exit 1
-          fi
-          post="$(ls data/posts/[0-9]*.json | grep -v replaced | sort | tail -1)"
-          if [ "${{ vars.RFP_EMAIL_SEND }}" = "true" ]; then
-            uv run python -m solicitations.email "$post" --send
-          else
-            echo "RFP_EMAIL_SEND is not true: saving a checked draft in Buttondown, sending nothing."
-            uv run python -m solicitations.email "$post"
-          fi
+        uses: abigailhaddad/topic-mail/.github/actions/send-mode@3d09370
+        with:
+          run: |
+            # A missing key fails the run (it used to skip this step silently, so a week could go unsent unnoticed).
+            if [ -z "$BUTTONDOWN_API_KEY" ]; then
+              echo "::error::BUTTONDOWN_API_KEY is not set: no email was sent or drafted." >&2
+              exit 1
+            fi
+            post="$(ls data/posts/[0-9]*.json | grep -v replaced | sort | tail -1)"
+            uv run python -m solicitations.email "$post" "$@"
+          automatic-events: "schedule workflow_dispatch"
+          send-enabled: ${{ vars.RFP_EMAIL_SEND }}
+          send-args: --send
+          draft-args: none
 
   # A separate job, so a timed-out or cancelled run is reported too (a step with `if: failure()` inside the job
   # never runs then). Only scheduled runs and publishing dispatches open issues; a --no-publish test run does not.
   notify:
     needs: week
-    if: ${{ always() && (needs.week.result == 'failure' || needs.week.result == 'cancelled') && (github.event_name == 'schedule' || inputs.publish) }}
-    runs-on: ubuntu-latest
+    if: always()
+    uses: abigailhaddad/topic-mail/.github/workflows/notify.yml@3d09370
     permissions:
       issues: write
-    steps:
-      - name: Open or comment on issue on failure
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          title="Weekly run failed"
-          body="Run ${{ needs.week.result }}: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. The run's log and check samples are attached as weekly-$GITHUB_RUN_ID. If the failure came after the hf step, the week is already on Hugging Face; a re-run of the same week uploads only the card for a week that is already there."
-          num=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "in:title \"$title\"" --json number -q '.[0].number')
-          if [ -n "$num" ]; then gh issue comment "$num" -R "$GITHUB_REPOSITORY" --body "$body"; else gh issue create -R "$GITHUB_REPOSITORY" --title "$title" --body "$body"; fi
+    with:
+      result: ${{ needs.week.result }}
+      title: Weekly run failed
+      # a --no-publish dispatch is a test and opens nothing (no example or mode input in this workflow)
+      test: ${{ !inputs.publish }}
+      body_suffix: ". The run's log and check samples are attached as weekly-${{ github.run_id }}. If the failure came after the hf step, the week is already on Hugging Face; a re-run of the same week uploads only the card for a week that is already there."
