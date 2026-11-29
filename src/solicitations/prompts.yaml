@@ -127,7 +127,10 @@ text:
   email_picked: "{n} picked out above"
   email_and: " and "
   email_not_listed: "Not listed here: {left} (planned sole-source awards; all are on [the web page]({url}))."
-  email_largest_heading: The {n} largest stated values
+  email_top_heading: Top item
+  email_also_heading: Also this week
+  email_largest_heading: Largest stated values
+  email_largest_not_listed: "Not listed here: {left}."
   email_everything: "[Everything this week]({url}), with sources."
   email_how_line: "Written with Claude. [How this is made]({site_url}/about) · [Code]({project_url})"
   # the site and feed

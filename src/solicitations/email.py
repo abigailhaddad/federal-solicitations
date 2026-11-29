@@ -61,6 +61,15 @@ def email_sole_source(p: dict) -> tuple[list[dict], int, int]:
     return listed, closed, dup
 
 
+def email_largest(p: dict) -> tuple[list[dict], int]:
+    """The largest stated values the email lists: the three largest, less any that are already a pick (a pick is
+    not repeated below). Returns (listed, picked)."""
+    picked = {x["notice"].get("notice_id") for x in p.get("picks") or []}
+    top = ((p.get("lists") or {}).get("largest_values") or [])[:EMAIL_LARGEST]
+    listed = [n for n in top if n.get("notice_id") not in picked]
+    return listed, len(top) - len(listed)
+
+
 def body(p: dict) -> str:
     L = p["lists"]
     as_of = p.get("as_of") or p["built_at"][:10]
@@ -68,9 +77,14 @@ def body(p: dict) -> str:
     lead = kept_text(p)   # the checked opening on what the week's notices are buying (opening.py), if it passed
     out = ([md(lead), ""] if lead else []) + [
         T["email_intro"].format(week=week_label(p), url=url), ""]
-    for i, x in enumerate(p["picks"], 1):
+    # 2026-11-28 house rule: the first pick under "Top item", the rest under one heading, no numbers
+    for i, x in enumerate(p["picks"]):
         n = x["notice"]
-        out += [f"## {i}. {md(x['headline'])}", "",
+        if i == 0:
+            out += [f"## {T['email_top_heading']}", ""]
+        elif i == 1:
+            out += [f"## {T['email_also_heading']}", ""]
+        out += [f"### {md(x['headline'])}", "",
                 f"**{md(n['title'])}** · {md(n.get('sub_tier') or n.get('agency'))} · {md(n.get('office'))}", "",
                 md(x["why"]), "",
                 f"[{T['notice_link']}]({n['sam_link']})" + (T["email_due"].format(date=date_label(n['response_deadline'])) if n.get("response_deadline") else ""), ""]
@@ -87,11 +101,13 @@ def body(p: dict) -> str:
     left = [x for x in left if x]
     if left:
         out += [T["email_not_listed"].format(left=T["email_and"].join(left), url=url), ""]
-    lv = (L.get("largest_values") or [])[:EMAIL_LARGEST]
+    lv, lv_picked = email_largest(p)
     if lv:
-        out += ["## " + T["email_largest_heading"].format(n=len(lv)), ""]
+        out += ["## " + T["email_largest_heading"], ""]
         out += [f"- **{md(n['stated_value'])}**: {ref(n)}, {md(n.get('sub_tier') or n.get('agency'))}" for n in lv]
         out.append("")
+        if lv_picked:
+            out += [T["email_largest_not_listed"].format(left=T["email_picked"].format(n=lv_picked)), ""]
     # The counts (how offers will be judged, notices per field) are on the web page, not in the email. 2026-11-28:
     # one short line points there; how the values are read and checked is on the about page (HOW_LINE).
     out += [T["email_everything"].format(url=url), "", HOW_LINE]

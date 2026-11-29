@@ -77,7 +77,7 @@ def test_email_lists_follow_their_stated_rules():
     assert all(not (n.get("response_deadline") or "")[:10] or n["response_deadline"][:10] >= as_of for n in listed)
     b = email.body(p)
     assert "Not listed here: 2 whose response period has closed and 2 picked out above" in b
-    assert "## The 3 largest stated values" in b and b.count("**$") + b.count("**approximately $") >= 3
+    assert "## Largest stated values" in b and b.count("**$") + b.count("**approximately $") >= 3
     assert "$950M" not in b                       # the 7th largest is on the web page only
     assert all(len(line) < 400 for line in b.splitlines() if line.startswith("- "))
 
@@ -138,3 +138,46 @@ def test_list_items_link_the_solicitation_number_not_the_title():
 def test_list_item_without_a_solicitation_number_links_the_notice():
     n = {"title": "A title", "sam_link": "https://sam.gov/opp/x/view", "solicitation_number": None}
     assert email.ref(n) == "[Notice on SAM.gov](https://sam.gov/opp/x/view) A title"
+
+
+def test_picks_are_top_item_then_one_heading_without_numbers():
+    # 2026-11-28 house rule: "## Top item" over the first pick, the rest under one heading, no numbered headings,
+    # and no pick repeated below
+    import re
+    from solicitations import site
+    T = site.T
+    for p in site.load_posts():
+        b = email.body(p)
+        lines = b.splitlines()
+        assert not any(re.match(r"#+ *\d+\.", line) for line in lines)
+        heads = [line for line in lines if line.startswith("## ")]
+        assert heads[0] == f"## {T['email_top_heading']}"
+        assert heads[1] == f"## {T['email_also_heading']}"
+        assert heads.count(f"## {T['email_top_heading']}") == 1 and heads.count(f"## {T['email_also_heading']}") == 1
+        picks = [line for line in lines if line.startswith("### ")]
+        assert picks == [f"### {email.md(x['headline'])}" for x in p["picks"]]
+        top = lines.index(f"## {T['email_top_heading']}")
+        also = lines.index(f"## {T['email_also_heading']}")
+        assert lines[top + 2] == f"### {email.md(p['picks'][0]['headline'])}"
+        assert sum(1 for line in lines[top:also] if line.startswith("### ")) == 1
+        for x in p["picks"]:
+            assert b.count(x["notice"]["sam_link"]) == 1, x["notice"]["sam_link"]
+
+
+def test_one_pick_has_no_also_heading():
+    from solicitations import site
+    p = json.loads(Path("data/posts/2026-11-16.json").read_text())
+    p["picks"] = p["picks"][:1]
+    b = email.body(p)
+    assert f"## {site.T['email_top_heading']}" in b and site.T["email_also_heading"] not in b
+
+
+def test_a_pick_among_the_largest_values_is_not_repeated():
+    p = json.loads(Path("data/posts/2026-11-16.json").read_text())
+    big = p["lists"]["largest_values"][1]
+    p["picks"][2]["notice"] = dict(big)
+    listed, picked = email.email_largest(p)
+    assert picked == 1 and len(listed) == 2 and big["notice_id"] not in {n["notice_id"] for n in listed}
+    b = email.body(p)
+    assert b.count(big["sam_link"]) == 1
+    assert "Not listed here: 1 picked out above." in b
