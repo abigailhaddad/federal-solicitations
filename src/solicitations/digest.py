@@ -229,6 +229,43 @@ def check_pick(p: dict, cands: list[tuple[dict, str]]) -> str | None:
     return None
 
 
+# A stated value that is not the size of the work being bought (2026-11-30): the 2026-11-16 "Largest stated values"
+# listed FDIC loan-servicing RFIs at "approximately $25 billion" and "approximately $10 billion" (the portfolios'
+# "aggregate book value") and a Savannah River warehousing notice at "about $800M" ("valued at about $800M in
+# inventory"). Those notices stay in the full Stated values list, where the sentence is shown with each value.
+NOT_THE_WORK = re.compile(
+    r"\bbook value|\bportfolios?\b|\bin inventory\b|\binventory (?:valu|worth)|\bunpaid principal|\bloan balances?\b"
+    r"|\bassets? (?:valu|worth|under management)|\b(?:property|market|appraised|insured) value|\bvalue of (?:the )?"
+    r"(?:assets|inventory|property|loans|collateral|portfolio)", re.I)
+
+
+def describes_the_work(r: dict) -> bool:
+    """False when the stated value's sentence describes assets the contractor would handle (a loan portfolio's book
+    value, inventory on hand) rather than the contract: such values are left out of the largest-values list."""
+    return not NOT_THE_WORK.search(f"{r.get('stated_value_quote') or ''} {r.get('stated_value') or ''}")
+
+
+_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+           "November", "December"]
+_DUE_WORDS = re.compile(r"\b(?:due|respon\w*|clos\w*|until|deadline|submit\w*|no later than)\b", re.I)
+
+
+def drop_deadline_sentences(why: str, deadline: str | None) -> str:
+    """``why`` without sentences that restate the response deadline ("Responses are due 2026-12-08."), which the
+    page and the email already show beside each pick (2026-11-30). Kept as is if nothing would be left."""
+    d = (deadline or "")[:10]
+    try:
+        day = dt.date.fromisoformat(d)
+    except ValueError:
+        return why
+    forms = [re.escape(d), rf"\b{_MONTHS[day.month - 1]}\.?\s+{day.day}\b", rf"\b{_MONTHS[day.month - 1][:3]}\.?\s+{day.day}\b",
+             rf"\b{day.month}/{day.day}(?:/\d{{2,4}})?\b"]
+    date_rx = re.compile("|".join(forms), re.I)
+    sents = re.split(r"(?<=[.!?])\s+(?=[A-Z])", why.strip())
+    kept = [x for x in sents if not (date_rx.search(x) and _DUE_WORDS.search(x))]
+    return " ".join(kept) if kept else why
+
+
 def fact(r: dict, track: str) -> dict:
     keep = ["notice_id", "sam_link", "solicitation_number", "title", "notice_type", "agency", "sub_tier", "office",
             "posted", "response_deadline", "set_aside_sam", "naics", "psc", "evaluation_basis", "evaluation_basis_quote",
@@ -279,8 +316,9 @@ def build(sol: list[dict], ss: list[dict], picks: list[dict], usage: dict, cands
             dropped.append({**p, "dropped_because": why_not})
             continue
         r, track = cands[p["index"]]
-        kept.append({"headline": p["headline"].strip(), "why": p["why"].strip(), "quote": p["quote"].strip(),
-                     "notice": fact(r, track)})
+        kept.append({"headline": p["headline"].strip(),
+                     "why": drop_deadline_sentences(p["why"].strip(), r.get("response_deadline")),
+                     "quote": p["quote"].strip(), "notice": fact(r, track)})
         if len(kept) == MAX_PICKS:
             break
     week_end = (dt.date.fromisoformat(week_start) + dt.timedelta(days=6)).isoformat()
@@ -291,6 +329,7 @@ def build(sol: list[dict], ss: list[dict], picks: list[dict], usage: dict, cands
         return float(m.group(1).replace(",", "")) * {"b": 1e9, "billion": 1e9, "m": 1e6, "million": 1e6}.get((m.group(2) or "").lower(), 1)
     valued = sorted([(r, "solicitation") for r in sol if r.get("stated_value")] + [(r, "sources_sought") for r in ss if r.get("stated_value")],
                     key=lambda x: -amount(x[0]))
+    valued = [(r, t) for r, t in valued if describes_the_work(r)]
     lists = {
         "largest_values": [fact(r, t) for r, t in valued[:10]],
         "sole_source_intent": [fact(r, "sources_sought") for r in ss if r.get("sole_source_intent")],

@@ -1,6 +1,6 @@
 # RFP Watch
 
-Each week's federal services solicitations and sources-sought notices on SAM.gov, with values read from their documents (each with the sentence it came from) and a few notices picked out.
+Each week's federal services and construction solicitations and sources-sought notices on SAM.gov, with values read from their documents (each with the sentence it came from) and a few notices picked out.
 
 ## Links
 

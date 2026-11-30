@@ -35,8 +35,9 @@ digest:
        advisory services (PSC starting with R, D, B or A), where judging on price alone stands out.
     4. Anything else that stands out for what is being bought: an unusual contract type or structure, a very large
        single award, an odd requirement.
-    At most one pick may be chosen mainly for its dollar size. Prefer notices whose deadline has not passed, and
-    when it hasn't, give the deadline in `why`. One notice per pick. If little stands out, return fewer picks.
+    At most one pick may be chosen mainly for its dollar size. Prefer notices whose deadline has not passed. Do not
+    give the deadline in `why`: the page shows it beside each pick. One notice per pick. If little stands out,
+    return fewer picks.
 
     Rules:
     - Use ONLY what the line says. No outside knowledge about companies, programs, laws or people.
@@ -169,7 +170,9 @@ text:
   no_picks: Nothing picked out this week.
   largest_heading: Largest stated values
   largest_note: >-
-    The ten largest dollar values stated this week, as written (sorted by the first dollar figure).
+    The ten largest dollar values stated this week for the work being bought, as written (sorted by the first dollar
+    figure). Values a notice gives for something else, such as a loan portfolio's book value or inventory on hand,
+    are left out of this list; they are under Stated values below.
   open: " · <strong>responses still open</strong>"
   closed: " · responses closed"
   sole_heading: Planned sole-source awards ({n})
@@ -199,7 +202,7 @@ text:
   about_title: About · {name}
   about_heading: About {name}
   about_intro: |-
-    Each week's services solicitations and sources-sought notices on SAM.gov, from SAM.gov's
+    Each week's services and construction solicitations and sources-sought notices on SAM.gov, from SAM.gov's
     <a href="{sam_data_url}">Contract Opportunities files</a>, with values read from their documents by Claude
     and checked in code.
   about_data: |-
