@@ -1,6 +1,6 @@
 """Run one week end to end: SAM.gov files, documents, extraction, checks, tables, dataset, post.
 
-    uv run python -m solicitations.weekly [--week 2026-11-09] [--max-usd 8] [--no-publish]
+    uv run python -m solicitations.weekly [--week 2026-11-09] [--max-usd 15] [--no-publish]
 
 Default week: the last full Monday–Sunday week before today (UTC). Steps, each one a module of this package:
   1. download SAM.gov's active-notices CSV and the fiscal-year archive(s) that can hold the week
@@ -8,10 +8,13 @@ Default week: the last full Monday–Sunday week before today (UTC). Steps, each
   3. tracks   services solicitations (types Solicitation and Combined Synopsis/Solicitation, PSC starts with a
               letter) and all sources-sought notices
   4. fetch    attachments from SAM.gov;  piee: documents for Defense notices hosted on PIEE
-  5. run      Claude Haiku 5.5, one batch per track, refused if the estimate is over --max-usd
+  5. run      Claude Haiku 5.5, one batch per track; fails if the estimate or the batch's actual cost is over --max-usd
   6. check    quotes and rules;  table: this week's files;  sample: this week's check samples
-  7. hf       the dataset (this week's files and the card);  digest: the week's post
+  7. digest   the week's post; fails if its estimate or actual cost is over --post-max-usd
+  8. hf       the dataset (this week's files and the card)
 Nothing is published with --no-publish. Each step's summary goes to work/weekly_<week>.json.
+A step over its spending limit exits nonzero, so this run fails before the dataset upload and before the
+workflow's site, post and email steps: no email goes out for that week, and the failed run opens an issue.
 """
 from __future__ import annotations
 
@@ -79,8 +82,24 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="solicitations.weekly")
     ap.add_argument("--week", default=None, help="Monday the week starts (default: last full week)")
     ap.add_argument("--work", type=Path, default=Path("work"))
-    ap.add_argument("--max-usd", type=float, default=8.0, help="cap on each track's extraction estimate")
-    ap.add_argument("--post-max-usd", type=float, default=1.0)
+    # Spending limits (2026-12-01; the owner: set them so a run is unlikely to hit them, and a run that does fails
+    # with no email). Evidence, weekly.yml runs 43883487862, 43923986244, 43944454830 (Nov 16), 45273619174 (Nov 23),
+    # 46067250509 (Nov 27), 46532463327 (Nov 30). Largest observed, one track: solicitation, 475-477 notices,
+    # estimate $1.98, actual $1.06; sources sought, 543-560 notices, estimate $1.13, actual $0.34. Per notice:
+    # solicitation estimate ~$0.0042, actual ~$0.0022; sources sought estimate ~$0.0020, actual ~$0.0006.
+    # Seasonal peak: SAM.gov's FY2025-FY2027 archives plus the active file (downloaded 2026-12-01), counted the way
+    # week.py and this module pick tracks, give at most 1,068 solicitations (week of 2026-08-17; spring weeks
+    # 2026-03..05 run 744-975) and 618 sources sought (2026-08-03) a week, against 381-479 and 353-550 in the
+    # November weeks above (the counts for those weeks match the runs within 4%). Peak week, solicitation track:
+    # estimate ~1,068 x $0.0042 = $4.5, actual ~$2.4. $15 is about 3.3x the peak estimate and 6x its actual cost.
+    ap.add_argument("--max-usd", type=float, default=15.0,
+                    help="limit on each track's extraction, checked on the estimate before sending and on the actual cost after")
+    # The post: the picks call (Opus; estimate up to $0.43, actual up to $0.54 on 2026-11-02 at the $5/$25 price in
+    # prompts.yaml), the opening call ($0.15, 2026-11-23) and the subject call (under $0.01). Largest observed total
+    # about $0.70; candidates grow with the week's notices (about 2.2x at the peak week), so about $1.5 at peak.
+    # $4 is about 2.7x that peak and 5.7x the largest observed.
+    ap.add_argument("--post-max-usd", type=float, default=4.0,
+                    help="limit on the post's model calls (picks, opening, subject), estimate and actual")
     ap.add_argument("--no-publish", action="store_true")
     ap.add_argument("--skip-piee", action="store_true")
     ap.add_argument("--piee-minutes", type=float, default=150, help="time budget for PIEE (about 105 s a notice)")
@@ -135,12 +154,13 @@ def main(argv=None) -> int:
     step("table", ["solicitations.table", str(week_csv), str(checked), "--week", week, "--text", str(text), "--out", str(publish)], log)
     step("sample", ["solicitations.sample", str(week_csv), str(checked), "--text", str(text), "--out", str(w / "checks"),
                     "--seed", week.replace("-", "")], log)
+    # the post before the upload, so a post over its spending limit stops the run before anything is published
+    step("digest", ["solicitations.digest", str(publish), "--week", week, "--max-usd", str(a.post_max_usd)]
+         + (["--dry-run"] if a.no_publish else []), log)
     if a.no_publish:
         step("card", ["solicitations.hf", "card", str(publish)], log)
     else:
         step("hf", ["solicitations.hf", "publish", str(publish), "--message", f"Add week of {week}"], log)
-    step("digest", ["solicitations.digest", str(publish), "--week", week, "--max-usd", str(a.post_max_usd)]
-         + (["--dry-run"] if a.no_publish else []), log)
     log["finished"] = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
     (a.work / f"weekly_{week}.json").write_text(json.dumps(log, indent=1))
     print(json.dumps(log, indent=1))

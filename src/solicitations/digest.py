@@ -366,6 +366,12 @@ def build(sol: list[dict], ss: list[dict], picks: list[dict], usage: dict, cands
                        "built_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")})
 
 
+def spent_usd(*calls: dict | None) -> float:
+    """What the post's model calls cost: the picks' usage, the opening and the subject (each with a usage)."""
+    usages = [calls[0]] + [(c or {}).get("usage") for c in calls[1:]]
+    return sum(float((u or {}).get("cost_usd") or 0) for u in usages)
+
+
 def main(argv=None, client=None) -> int:
     ap = argparse.ArgumentParser(prog="solicitations.digest")
     ap.add_argument("publish", type=Path, help="folder with data/solicitations/<week>.parquet and data/sources_sought/<week>.parquet")
@@ -389,14 +395,15 @@ def main(argv=None, client=None) -> int:
     est = len(prompt) / 3.5 * 5 / 1e6 + 8000 * 25 / 1e6
     print(json.dumps({"candidates": len(cands), "prompt_chars": len(prompt), "estimated_max_usd": round(est, 3)}), file=sys.stderr)
     if est > a.max_usd:
-        print(f"refusing: estimate ${est:.2f} is over --max-usd {a.max_usd}")
+        print(f"over the spending limit: estimate ${est:.2f} is over --max-usd {a.max_usd}; no post", file=sys.stderr)
         return 1
     picks, usage = call_model(prompt, client) if cands else ([], {})
     post = build(sol, ss, picks, usage, cands, week_start, today)
     # The written opening: a second, smaller call, checked sentence by sentence in code (opening.py). It never
     # raises; a failed check leaves the opening out of the post and the email, and the reasons in the post file.
     from . import opening
-    post["opening"] = opening.scrub(opening.write(post, sol, ss, client))
+    opening_written = opening.write(post, sol, ss, client)   # its cost counts even when scrub drops it
+    post["opening"] = opening.scrub(opening_written)
     # The email subject: a third, cheap call for the top pick, checked in code (subject.py); never raises.
     from . import subject
     post["subject"] = subject.write(post, client)
@@ -406,6 +413,14 @@ def main(argv=None, client=None) -> int:
     print(json.dumps({"week": week_start, "summary": post["summary"], "picks": [p["headline"] for p in post["picks"]],
                       "dropped": [(d["headline"], d["dropped_because"]) for d in post["dropped"]], "usage": usage},
                      indent=1), file=sys.stderr)
+    # the running total of the three calls against the same limit: over it, no post is written, so weekly.py
+    # stops the run and the workflow publishes and sends nothing
+    spent = spent_usd(usage, opening_written, post["subject"])
+    print(json.dumps({"spent_usd": round(spent, 4)}), file=sys.stderr)
+    if spent > a.max_usd:
+        print(f"over the spending limit: the post's model calls cost ${spent:.2f}, --max-usd {a.max_usd}; no post",
+              file=sys.stderr)
+        return 1
     if path.exists() and a.replace and not a.dry_run:
         path.rename(path.with_name(f"{week_start}.replaced-{dt.datetime.now(dt.timezone.utc):%Y%m%dT%H%M%S}.json"))
     out = path if not a.dry_run else ROOT / "work" / f"post_dry_{week_start}.json"

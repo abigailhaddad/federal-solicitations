@@ -2,7 +2,9 @@
 
     uv run python -m solicitations.run work/week.csv --ids work/pilot_ids.txt --out work/answers.jsonl --max-usd 1 [--dry-run]
 
-Refuses to send if the estimated cost (prompt length, and output like the J&A runs) is over --max-usd.
+Spending limit, --max-usd: exits 1 without sending if the estimated cost (prompt length, and output like the J&A
+runs) is over it, and exits 1 after the batch if the batch's actual cost is over it (the answers are saved first).
+Either way weekly.py stops the run there, so nothing is published or emailed for the week.
 Notices already in --out with this prompt version are skipped. The batch id is printed when created;
 if the run dies after that, --resume-batch ID fetches the answers without sending anything again.
 """
@@ -77,7 +79,7 @@ def main(argv=None):
     if a.dry_run or not prompts:
         return 0
     if est > a.max_usd:
-        print(f"refusing: estimate ${est:.2f} is over --max-usd {a.max_usd}")
+        print(f"over the spending limit: estimate ${est:.2f} is over --max-usd {a.max_usd}; nothing sent", file=sys.stderr)
         return 1
     res = llm.batch_call(prompts, schema=fields.schema(a.profile), tool_name="record_notice", model=MODEL,
                          max_tokens=MAX_TOKENS, effort=EFFORT, resume_id=a.resume_batch)
@@ -94,6 +96,9 @@ def main(argv=None):
             fh.write(json.dumps({"notice_id": nid, "prompt_version": version, "profile": a.profile, "model": MODEL,
                                  "effort": EFFORT, "answer": answer, "usage": usage, "input": facts[nid]}) + "\n")
     print(json.dumps({"answered": len(res) - failed, "failed": failed, "spent_usd": round(spent, 4)}))
+    if spent > a.max_usd:
+        print(f"over the spending limit: spent ${spent:.2f}, --max-usd {a.max_usd}", file=sys.stderr)
+        return 1
     return 0
 
 
