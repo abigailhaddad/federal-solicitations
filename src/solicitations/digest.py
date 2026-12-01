@@ -358,7 +358,10 @@ def build(sol: list[dict], ss: list[dict], picks: list[dict], usage: dict, cands
         "stated_value": [fact(r, "solicitation") for r in sol if r.get("stated_value")]
                         + [fact(r, "sources_sought") for r in ss if r.get("stated_value")],
     }
-    return scrub_post({"week_start": week_start, "week_end": week_end, "as_of": today, "summary": summarize(sol, ss),
+    # how many notices the picks were chosen from: the email says "k picked from n" (2026-12-01 rule: a capped list
+    # says how many qualified)
+    summary = {**summarize(sol, ss), "pick_candidates": len(cands)}
+    return scrub_post({"week_start": week_start, "week_end": week_end, "as_of": today, "summary": summary,
                        "picks": kept, "dropped": dropped, "lists": lists, "usage": usage,
                        "built_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")})
 

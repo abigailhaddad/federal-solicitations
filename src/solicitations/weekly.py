@@ -5,7 +5,8 @@
 Default week: the last full Monday–Sunday week before today (UTC). Steps, each one a module of this package:
   1. download SAM.gov's active-notices CSV and the fiscal-year archive(s) that can hold the week
   2. week     pick the week's notices (one per solicitation number, latest posting)
-  3. tracks   services solicitations (PSC starts with a letter) and all sources-sought notices
+  3. tracks   services solicitations (types Solicitation and Combined Synopsis/Solicitation, PSC starts with a
+              letter) and all sources-sought notices
   4. fetch    attachments from SAM.gov;  piee: documents for Defense notices hosted on PIEE
   5. run      Claude Haiku 5.5, one batch per track, refused if the estimate is over --max-usd
   6. check    quotes and rules;  table: this week's files;  sample: this week's check samples
@@ -28,6 +29,7 @@ import requests
 # the same S3 files the J&A collection reads (federal_ja.collect.config)
 from federal_ja.collect.config import ACTIVE_CSV_URL as ACTIVE, ARCHIVE_CSV_URL_TEMPLATE as ARCHIVE  # noqa: E402
 from solicitations.hf_retry import hf_retry  # noqa: E402
+from solicitations.week import tracks  # noqa: E402
 
 HF_REPO_ID = "abigailhaddad/federal-solicitations"
 
@@ -102,8 +104,7 @@ def main(argv=None) -> int:
     step("week", ["solicitations.week", "--from", week, "--to", end, *map(str, files), "--out", str(week_csv)], log)
 
     rows = list(csv.DictReader(open(week_csv)))
-    sol = [r["notice_id"] for r in rows if r["type"] == "Solicitation" and (r["psc"] or "")[:1].isalpha()]
-    ss = [r["notice_id"] for r in rows if r["type"] == "Sources Sought"]
+    sol, ss = tracks(rows)
     for name, ids in (("solicitation", sol), ("sources_sought", ss), ("tracks", sol + ss)):
         (w / f"ids_{name}.txt").write_text("\n".join(ids) + "\n")
     log["tracks"] = {"week_records": len(rows), "solicitation": len(sol), "sources_sought": len(ss)}

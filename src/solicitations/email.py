@@ -112,6 +112,8 @@ def body(p: dict) -> str:
                 pick_meta(n), "",
                 md(words.tidy(x["why"])), "",
                 f"[{T['notice_link']}]({n['sam_link']})" + (T["email_due"].format(date=date_label(n['response_deadline'])) if n.get("response_deadline") else ""), ""]
+    if p["picks"] and "pick_candidates" in (p.get("summary") or {}):
+        out += [T["email_picks_from"].format(k=len(p["picks"]), n=f'{p["summary"]["pick_candidates"]:,}'), ""]
     # What the email lists (the web page lists everything; see email_lists):
     ss, n_closed, n_picked = email_sole_source(p)
     if ss:
@@ -122,11 +124,18 @@ def body(p: dict) -> str:
         out.append("")
     if n_closed and ss:
         out += [(T["email_closed_one"] if n_closed == 1 else T["email_closed_many"]).format(n=n_closed, url=url), ""]
+    elif n_closed:   # all closed: no list above, so the count stands alone
+        out += [(T["email_closed_only_one"] if n_closed == 1 else T["email_closed_only_many"]).format(n=n_closed, url=url), ""]
     lv, _ = email_largest(p)
     if lv:
         out += ["## " + T["email_largest_heading"], ""]
         out += [f"- **{value(n)}**: {ref(n)}, {who(n)}" for n in lv]
         out.append("")
+        n_valued = len(L.get("stated_value") or [])
+        rest = n_valued - len(lv)
+        if rest > 0:
+            out += [(T["email_largest_rest_one"] if rest == 1 else T["email_largest_rest_many"]).format(
+                rest=f"{rest:,}", n=f"{n_valued:,}", url=url), ""]
     # The counts (how offers will be judged, notices per field) are on the web page, not in the email. 2026-11-28:
     # one short line points there; how the values are read and checked is on the about page (HOW_LINE).
     out += [T["email_everything"].format(url=url), "", HOW_LINE]

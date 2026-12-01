@@ -200,3 +200,47 @@ def test_pick_line_is_agency_type_naics_set_aside_not_the_title():
     for x in p["picks"]:
         assert f"**{email.md(x['notice']['title'])}**" not in body
         assert email.pick_meta(x["notice"]) in body
+
+
+# 2026-12-01 rule: whenever a cap cuts a list, the email says so with numbers, from the same variables.
+def test_largest_values_say_how_many_more_state_a_value():
+    p = email.scrub_post(json.loads(Path("data/posts/2026-11-16.json").read_text()))
+    listed, _ = email.email_largest(p)
+    n = len(p["lists"]["stated_value"])
+    assert n == p["summary"]["solicitations_with_value"] + p["summary"]["sources_sought_with_value"]
+    b = email.body(p)
+    assert f"{n - len(listed):,} more notices state a dollar value; all {n:,} are on [the web page](" in b
+
+
+def test_largest_values_one_more_is_singular():
+    p = email.scrub_post(json.loads(Path("data/posts/2026-11-16.json").read_text()))
+    listed, _ = email.email_largest(p)
+    p["lists"]["stated_value"] = p["lists"]["stated_value"][:len(listed) + 1]
+    assert f"One more notice states a dollar value; all {len(listed) + 1} are on" in email.body(p)
+    p["lists"]["stated_value"] = p["lists"]["stated_value"][:len(listed)]
+    assert "more notice" not in email.body(p)   # nothing cut, no line
+
+
+def test_picks_say_how_many_notices_they_were_chosen_from():
+    p = email.scrub_post(json.loads(Path("data/posts/2026-11-16.json").read_text()))
+    assert "picked from" not in email.body(p)   # posts built before 2026-12-01 did not record the count
+    p["summary"]["pick_candidates"] = 1234
+    assert f"{len(p['picks'])} picked from 1,234 notices with a stated value" in email.body(p)
+
+
+def test_digest_records_how_many_notices_the_picks_came_from():
+    from solicitations import digest
+    sol = [{"notice_id": f"s{i}", "stated_value": "$1,000,000", "stated_value_quote": "x", "psc": "R499"} for i in range(7)]
+    post = digest.build(sol, [], [], {}, [(r, "solicitation") for r in sol], "2026-11-30", "2026-12-07")
+    assert post["summary"]["pick_candidates"] == 7
+
+
+def test_closed_sole_source_awards_are_counted_even_when_none_is_open():
+    p = email.scrub_post(json.loads(Path("data/posts/2026-11-16.json").read_text()))
+    listed, closed, picked = email.email_sole_source(p)
+    for n in listed:
+        n["response_deadline"] = "2000-01-01"
+    b = email.body(p)
+    n_closed = closed + len(listed)
+    assert "## Planned sole-source awards open for responses" not in b
+    assert f"{n_closed} planned sole-source awards, whose response periods have closed, are on [the web page](" in b

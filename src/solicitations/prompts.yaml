@@ -199,6 +199,18 @@ text:
   email_closed_one: "One more planned sole-source award, whose response period has closed, is on [the web page]({url})."
   email_closed_many: >-
     {n} more planned sole-source awards, whose response periods have closed, are on [the web page]({url}).
+  # when every planned sole-source award is closed, no list is shown, so the count stands alone (2026-12-01)
+  email_closed_only_one: "One planned sole-source award, whose response period has closed, is on [the web page]({url})."
+  email_closed_only_many: >-
+    {n} planned sole-source awards, whose response periods have closed, are on [the web page]({url}).
+  # under the picks: how many notices the picks were chosen from (digest.py caps picks at max_picks; 2026-12-01
+  # rule: a capped list says how many qualified). Shown for posts built after 2026-12-01, which record the count.
+  email_picks_from: >-
+    {k} picked from {n} notices with a stated value, a named incumbent, a planned sole-source award or a judging
+    basis that stands out.
+  # under the largest values: the email lists three (EMAIL_LARGEST), the web page every notice with a value
+  email_largest_rest_one: "One more notice states a dollar value; all {n} are on [the web page]({url})."
+  email_largest_rest_many: "{rest} more notices state a dollar value; all {n} are on [the web page]({url})."
   email_top_heading: Top item
   email_also_heading: Also this week
   email_largest_heading: Largest stated values

@@ -87,6 +87,12 @@ def tally(row: dict | None, kind: str) -> str:
     return ", ".join(bits)
 
 
+def solicitation_only_weeks(sol: pd.DataFrame) -> list[str]:
+    """Weeks collected before week.py kept "Combined Synopsis/Solicitation" (2026-12-01): no row of that type."""
+    return [w for w in sorted(sol.week_start.unique())
+            if not (sol.notice_type[sol.week_start == w] == "Combined Synopsis/Solicitation").any()]
+
+
 def card(publish: Path) -> str:
     sol = pd.concat([pd.read_parquet(p) for p in sorted((publish / "data" / "solicitations").glob("*.parquet"))], ignore_index=True)
     ss = pd.concat([pd.read_parquet(p) for p in sorted((publish / "data" / "sources_sought").glob("*.parquet"))], ignore_index=True)
@@ -110,6 +116,11 @@ def card(publish: Path) -> str:
     dropped = [f"`{k.split('__')[1]}` ({k.split('__')[0].replace('_', ' ')}): {tally(v, 'values')}"
                for k, v in score.items() if not v["published"]]
     held = [f"`{f}` ({t.replace('_', ' ')})" for t, names in fields.HELD.items() for f in sorted(names)]
+    sol_only = solicitation_only_weeks(sol)
+    many = len(sol_only) > 1
+    sol_only = (f" The week{'s' if many else ''} of {', '.join(sol_only)} {'were' if many else 'was'} collected before "
+                f"*Combined Synopsis/Solicitation* was kept and {'have' if many else 'has'} *Solicitation* only."
+                ) if sol_only else ""
     return f"""---
 license: other
 license_name: us-government-works-and-public-sam-gov-data
@@ -142,8 +153,9 @@ Weekly posts built from it: {SITE_URL}. Code, rules and proof files: {PROJECT_UR
 
 ## What's in it
 
-- `solicitations`: every SAM.gov *Solicitation* with a posting that week whose product service code is a
-  service, construction included (starts with a letter). One row per solicitation number, read from its latest posting.
+- `solicitations`: every SAM.gov *Solicitation* or *Combined Synopsis/Solicitation* with a posting that week whose
+  product service code is a service, construction included (starts with a letter). One row per solicitation number,
+  read from its latest posting; `notice_type` says which.{sol_only}
 - `sources_sought`: every *Sources Sought* notice with a posting that week (services and goods).
 
 Not included: solicitations for goods, presolicitations, special notices, award notices.

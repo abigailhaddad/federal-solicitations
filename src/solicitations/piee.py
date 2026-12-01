@@ -39,6 +39,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from .fetch import read_text, require_second_reader
+from .week import SOLICITATION_TYPES
 
 INDEX_URL = "https://piee.eb.mil/sol/xhtml/unauth/index.xhtml"
 SPREADSHEET_EXT = (".xlsx", ".xls", ".xlsm", ".csv")
@@ -414,7 +415,7 @@ def main(argv=None):
     todo = choose(rows, records, a.retry_errors)
     # solicitations first: when the time budget runs out, sources-sought notices (fewer fields) are what's left
     kind = {r["notice_id"]: r.get("type") for r in rows}
-    todo.sort(key=lambda t: kind.get(t[0]) != "Solicitation")
+    todo.sort(key=lambda t: kind.get(t[0]) not in SOLICITATION_TYPES)
     if a.limit:
         todo = todo[:a.limit]
     print(json.dumps({"week_rows": len(rows), "with_record": len(records), "to_do": len(todo)}), flush=True)

@@ -14,7 +14,12 @@ import sys
 from datetime import date
 
 csv.field_size_limit(sys.maxsize)
-TYPES = ("Solicitation", "Sources Sought", "Presolicitation", "Special Notice")
+# SAM.gov posts a solicitation as either type: "Combined Synopsis/Solicitation" is the FAR 12.603 form, where the
+# notice is itself the solicitation (most simplified acquisitions of commercial services). Until 2026-12-01 only
+# "Solicitation" was kept, which left out about 400 services and construction solicitations a week (Nov 16-22: 396
+# beside 478 "Solicitation"; Nov 23-29: 244 beside 316).
+SOLICITATION_TYPES = ("Solicitation", "Combined Synopsis/Solicitation")
+TYPES = SOLICITATION_TYPES + ("Sources Sought", "Presolicitation", "Special Notice")
 COLS = ("NoticeId", "Title", "Sol#", "Department/Ind.Agency", "Sub-Tier", "Office", "PostedDate", "Type",
         "SetASide", "ResponseDeadLine", "NaicsCode", "ClassificationCode", "PopState", "Link", "Description")
 
@@ -25,6 +30,14 @@ def key(r):
 
 def posted(r):
     return (r.get("PostedDate") or "")[:10]
+
+
+def tracks(rows: list[dict]) -> tuple[list[str], list[str]]:
+    """The two tracks' notice ids from week.csv rows: solicitations (either SAM.gov solicitation type) whose product
+    service code is a service, construction included (starts with a letter), and every sources-sought notice."""
+    sol = [r["notice_id"] for r in rows if r["type"] in SOLICITATION_TYPES and (r["psc"] or "")[:1].isalpha()]
+    ss = [r["notice_id"] for r in rows if r["type"] == "Sources Sought"]
+    return sol, ss
 
 
 def main(argv=None):
