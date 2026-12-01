@@ -112,14 +112,48 @@ def test_a_long_title_is_cut_at_a_word_never_on_a_small_word():
     ("$40,000,000,000", "$40 billion"), ("$7.5B", "$7.5 billion"), ("approximately $2.0B", "about $2 billion"),
     ("$110,000,000.00", "$110 million"), ("up to $25M per year", "up to $25 million per year"),
     ("$950K", "$950,000"), ("$63,550,000,000", "$63.55 billion"),
-    ("$1,234,567", "$1,234,567"),          # would need rounding: left in full
+    ("$1,234,567", "$1.2 million"), ("$419.2M", "$419 million"), ("$315,700,000", "$316 million"),
+    ("Between $380,000,000 - $600,000,000", "Between $380 million - $600 million"), ("$450,000.50", "$450,000.50"),
 ])
 def test_dollar_figures_have_one_style_and_keep_their_qualifier(raw, want):
     assert words.money(raw) == want
 
 
+# 2026-11-30 house rule for every Federal Data Stories newsletter: $10 million or more to the whole million; under
+# that one decimal; $1 billion and up in billions with at most two decimals. Half-up on the decimal value.
+@pytest.mark.parametrize("x,want", [
+    (9.94e6, "$9.9 million"), (9.95e6, "$10 million"), (10e6, "$10 million"), (10.4e6, "$10 million"),
+    (10.5e6, "$11 million"), (135.6e6, "$136 million"), (5e6, "$5 million"), (4.7e6, "$4.7 million"),
+    (999.4e6, "$999 million"), (999.5e6, "$1 billion"), (999.6e6, "$1 billion"), (1.005e9, "$1.01 billion"),
+    (1_533_124_563, "$1.53 billion"), (2.2e9, "$2.2 billion"), (40e9, "$40 billion"), (-845.2e6, "-$845 million"),
+    (1e6, "$1 million"),
+])
+def test_round_money_boundaries(x, want):
+    assert words.round_money(x) == want
+
+
+@pytest.mark.parametrize("text,ok", [
+    ("$316 million", True), ("$315,700,000", True), ("$315,700,000.00", True),
+    ("$315.7 million", False), ("$320 million", False), ("$315 million", False), ("$316M", True),
+    ("$0.32 billion", False),
+])
+def test_money_problems_wants_the_house_rounding_or_the_exact_amount(text, ok):
+    assert (words.money_problems(text, [315_700_000]) == []) is ok
+
+
+def test_money_problems_boundaries():
+    assert words.money_problems("$10 million", [9.95e6]) == []
+    assert words.money_problems("$9.9 million", [9.95e6])               # 9.95 rounds up, half-up
+    assert words.money_problems("$1 billion", [999.6e6]) == []
+    assert words.money_problems("$1,000 million", [999.6e6])
+    assert words.money_problems("$1.01 billion", [1.005e9]) == []
+    assert words.money_problems("$1 billion", [1.005e9])
+    assert words.money_problems("$950,000", [950_000]) == []               # under $1 million: old tolerance
+    assert words.money_problems("$990,000", [950_000])
+
+
 def test_money_keeps_the_amount():
-    for raw in ("$40,000,000,000", "$7.5B", "approximately $2.0B", "$110,000,000.00", "$63,550,000,000"):
+    for raw in ("$40,000,000,000", "$7.5B", "approximately $2.0B", "$110,000,000.00", "$63,550,000,000"):   # no rounding needed
         (a, _), = digest.dollars(raw)
         (b, _), = digest.dollars(words.money(raw))
         assert a == b
@@ -321,3 +355,12 @@ def test_a_day_month_date_in_the_notice_counts():
     assert opening.sentence_problems(s, f, {"N1": (r, "solicitation")}) == []
     s["text"] = "The Army needs hoist training from December 8."
     assert any("date not in" in x for x in opening.sentence_problems(s, f, {"N1": (r, "solicitation")}))
+
+
+def test_subject_dollar_figures_are_sent_in_the_house_rounding():
+    pick = PICK | {"notice": PICK["notice"] | {"stated_value": "$419.2M"}}
+    text, _ = subject.choose(["State Department plans $419.2M IDEMIA award"], pick, 70)
+    assert text == "State Department plans $419 million IDEMIA award"
+    assert any("dollar figure" in x for x in subject.check("State Department plans $420 million IDEMIA award", pick))
+    assert subject.subject({"picks": [pick], "subject": {"text": "State Department plans $419.2M IDEMIA award"}}) \
+        .endswith("State Department plans $419 million IDEMIA award")

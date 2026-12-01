@@ -10,7 +10,8 @@ most want to know about. It writes a headline and a short explanation per pick a
 What code does, and checks (a pick that fails is dropped and kept in the post file under `dropped`):
 * the quote must be in the notice: in one of its checked quotes or its SAM.gov description, ignoring case
   and whitespace;
-* a dollar figure in the headline or explanation must be in the notice's stated value;
+* a dollar figure in the headline or explanation must be the notice's stated value in the house rounding
+  (words.round_money: "$316 million" for $315,700,000);
 * "sole source", "incumbent" and "lowest price technically acceptable" may be said of a pick only if a
   pick's notice has that value in the data;
 * every count, list and fact line on the page is computed from the tables, never written by the model.
@@ -220,9 +221,10 @@ def check_pick(p: dict, cands: list[tuple[dict, str]]) -> str | None:
     if not any(q in norm(t) for t in quotes_of(r) + [r.get("description")]):
         return "quote not found in the notice's checked quotes or description"
     allowed = [v for v, _ in dollars(r.get("stated_value_quote") or "")] + [v for v, _ in dollars(r.get("stated_value") or "")]
-    for v, tol in dollars(f"{p.get('headline')} {p.get('why')}"):
-        if not any(abs(v - a) <= tol for a in allowed):
-            return f"dollar figure {v:,.0f} is not the notice's stated value"
+    # checked as the email shows it (words.tidy rounds by words.round_money), so a figure must be the notice's
+    # stated value in the house rounding ("$316 million" for $315,700,000), not merely near it
+    if bad := words.money_problems(words.money(f"{p.get('headline')} {p.get('why')}"), allowed):
+        return bad[0].replace("a stated value", "the notice's stated value")
     text = f"{p.get('headline')} {p.get('why')}"
     if re.search(r"sole[\s-]source", text, re.I) and not r.get("sole_source_intent"):
         return "says sole source but the notice has no sole-source value"

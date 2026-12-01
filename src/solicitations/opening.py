@@ -18,7 +18,7 @@ A sentence is dropped, and with it the whole opening, unless:
 * every number, and every capitalised word (names of agencies, offices, firms, places), appears in the facts of
   the notices it cites, the week's dates, or the group names, apart from a short list of ordinary words;
 * every date ("December 8") is a date in a cited notice's facts or the week's dates;
-* every dollar figure is a cited notice's stated value;
+* every dollar figure is a cited notice's stated value in the house rounding (words.round_money);
 * "sole source", "incumbent" and "LPTA" are said only when a cited notice has that value;
 * a count of things ("two notices") equals the number of notices it cites;
 * no counting words (most, many, several, majority, largest), no hype words, no advice to the reader, no prose
@@ -315,18 +315,18 @@ def sentence_problems(s: dict, f: dict, index: dict) -> list[str]:
     allowed_d = []
     for _, r, _t in cited:
         allowed_d += [v for v, _ in dollars(r.get("stated_value_quote") or "")] + [v for v, _ in dollars(r.get("stated_value") or "")]
-    for v, tol in dollars(text):
-        if not any(abs(v - a) <= tol for a in allowed_d):
-            out.append(f"{label}: dollar figure {v:,.0f} is not a cited notice's stated value")
+    # as the email shows it (body() runs words.money over the opening): the house rounding of a stated value
+    for bad in words.money_problems(words.money(text), allowed_d):
+        out.append(f"{label}: {bad.replace('a stated value', 'a cited notice' + chr(39) + 's stated value')}")
     dates = _iso_dates(ctx)
     for m in re.finditer(r"\b(" + "|".join(MONTHS) + r")\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?\b", text):
         mon, day, yr = MONTHS.index(m.group(1)) + 1, int(m.group(2)), m.group(3)
         if not any(mm == mon and dd == day and (not yr or yy == int(yr)) for yy, mm, dd in dates):
             out.append(f"{label}: date not in its cited notices: {m.group(0)!r}")
-    words = {w.casefold() for w in re.findall(r"[A-Za-z][A-Za-z'’]*", ctx)}
+    ctx_words = {w.casefold() for w in re.findall(r"[A-Za-z][A-Za-z'’]*", ctx)}
     for w in re.findall(r"[A-Za-z][A-Za-z'’]*", no_money):   # "$950M" is not a name
         w2 = re.sub(r"['’]s?$", "", w)   # "Engineers'" as well as "Engineer's" (dropped the Nov 23 opening)
-        if w2[0].isupper() and w2.casefold() not in words and w2.casefold() not in ALLOWED_CAPS:
+        if w2[0].isupper() and w2.casefold() not in ctx_words and w2.casefold() not in ALLOWED_CAPS:
             out.append(f"{label}: word not in its cited notices: {w2!r}")
     for m in COUNT_RE.finditer(text):   # "two notices": the number of notices this sentence cites
         v = m.group(1).lower()

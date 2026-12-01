@@ -10,7 +10,9 @@ codes turned into what a reader would write, and the model's prose tidied of wha
 * clean_title     a notice title without its leading product code ("J041--", "Q403-"), part and stock numbers,
                   shouting capitals, and cut at a word (cut)
 * money           "$40,000,000,000" -> "$40 billion", "$7.5B" -> "$7.5 billion", "approximately $2.0B" -> "about $2
-                  billion"; an amount that would need rounding is left in full
+                  billion"; amounts of $1 million or more rounded by round_money (2026-11-30 house rule: "$316
+                  million", never "$315.7 million"); under $1 million left in full
+* money_problems  dollar figures in checked text that are not a source amount in round_money's form
 * tidy            a pick's headline or explanation without "responses are still open" filler, NAICS/PSC codes, or
                   "word/word" slashes, with its dollar figures in one style
 * expand_acronyms an abbreviation in an explanation spelled out from the notice's own "Words (ABBR)", when it has one
@@ -21,7 +23,7 @@ from __future__ import annotations
 
 import csv
 import re
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from functools import lru_cache
 from pathlib import Path
 
@@ -172,13 +174,35 @@ _UNIT = {"billion": Decimal(10) ** 9, "bn": Decimal(10) ** 9, "b": Decimal(10) *
          "mm": Decimal(10) ** 6, "m": Decimal(10) ** 6, "thousand": Decimal(1000), "k": Decimal(1000)}
 
 
+def round_money_parts(x) -> tuple[str, str, str]:
+    """(sign, number, unit 'M' or 'B') for |x| >= $1 million, by the house rule for every Federal Data Stories
+    newsletter (2026-11-30): under $10 million one decimal, ".0" dropped ($4.7 million, $5 million); $10 million to
+    under $1 billion whole millions ($136 million from $135.6 million); $1 billion and up billions with at most two
+    decimals, trailing zeros dropped ($1.53 billion, $40 billion). Half-up on the decimal value: $9.95 million ->
+    $10 million, $999.5 million -> $1 billion, $1.005 billion -> $1.01 billion."""
+    d = x if isinstance(x, Decimal) else Decimal(repr(float(x)))
+    sign, a = ("-" if d < 0 else ""), abs(d)
+
+    def q(v: Decimal, places: int) -> str:
+        r = f"{v.quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP):f}"
+        return r.rstrip("0").rstrip(".") if "." in r else r
+
+    if Decimal(q(a / Decimal(10) ** 6, 1)) < 10:
+        return sign, q(a / Decimal(10) ** 6, 1), "M"
+    if Decimal(q(a / Decimal(10) ** 6, 0)) < 1000:
+        return sign, q(a / Decimal(10) ** 6, 0), "M"
+    return sign, q(a / Decimal(10) ** 9, 2), "B"
+
+
+def round_money(x) -> str:
+    """$4.7 million, $136 million, $1.53 billion (round_money_parts, in this email's word style)."""
+    sign, n, u = round_money_parts(x)
+    return f"{sign}${n} {'million' if u == 'M' else 'billion'}"
+
+
 def _amount(v: Decimal) -> str | None:
-    for size, word in ((Decimal(10) ** 9, "billion"), (Decimal(10) ** 6, "million")):
-        if v >= size:
-            q = v / size
-            if q == q.quantize(Decimal("0.01")):     # no rounding: $1,234,567 stays as it is
-                return f"${q.quantize(Decimal('0.01')).normalize():f} {word}"
-            return None
+    if v >= Decimal(10) ** 6:
+        return round_money(v)
     if v == v.quantize(Decimal(1)):
         return f"${int(v):,}"
     return f"${v:,.2f}"
@@ -202,6 +226,45 @@ def money(s) -> str:
     s = re.sub(r"\b(?:approximately|approx\.?|roughly)\s+(?=\$)", "about ", s, flags=re.I)
     s = re.sub(r"~\s?(?=\$)", "about ", s)
     return _MONEY.sub(one, s)
+
+
+def _value(m: re.Match) -> Decimal | None:
+    try:
+        v = Decimal(m.group(1).replace(",", ""))
+    except InvalidOperation:
+        return None
+    return v * _UNIT.get((m.group(2) or m.group(3) or "").lower(), Decimal(1))
+
+
+def money_problems(text: str, allowed) -> list[str]:
+    """Dollar figures in text (as the email shows it, so after money()) that are not a source amount. A figure of
+    $1 million or more must be the exact amount written in full or exactly round_money's form of one of the allowed
+    amounts ("$316 million" for $315,700,000 passes; "$315.7 million", "$320 million" or "$315 million" fail). A
+    smaller figure keeps the earlier tolerance: within half its last written digit, or 1%."""
+    amounts = [Decimal(repr(float(a))) for a in allowed]
+    out = []
+    for m in _MONEY.finditer(text or ""):
+        v = _value(m)
+        if v is None:
+            continue
+        unit = (m.group(2) or m.group(3) or "").lower()
+        if v >= Decimal(10) ** 6 or unit in ("million", "mm", "m", "billion", "bn", "b"):
+            if unit:
+                big = "billion" if unit in ("billion", "bn", "b") else "million"
+                ok = any(round_money(a) == f"${_squash(m.group(1)).replace(',', '')} {big}" for a in amounts
+                         if a >= Decimal(10) ** 6)
+            else:
+                ok = any(abs(v - a) < Decimal("0.005") for a in amounts)   # written in full: the exact amount
+            if not ok:
+                out.append(f"dollar figure {m.group(0).strip()!r} is not a stated value in the house rounding "
+                           f"(round_money)")
+        else:
+            dec = len(m.group(1).split(".")[1]) if "." in m.group(1) else 0
+            mult = _UNIT.get(unit, Decimal(1))
+            tol = max(Decimal("0.5") * mult / Decimal(10) ** dec, Decimal("0.01") * v)
+            if not any(abs(v - a) <= tol for a in amounts):
+                out.append(f"dollar figure {float(v):,.0f} is not a stated value")
+    return out
 
 
 # ── a pick's prose ────────────────────────────────────────────────────────

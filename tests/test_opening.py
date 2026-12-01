@@ -206,3 +206,11 @@ def test_written_out_dates_in_a_notice_count():
     text = "for the period January 1, 2027, through December 31, 2027.The requirement is the rental; due 12/08/2026."
     assert {(2027, 1, 1), (2027, 12, 31), (2026, 12, 8)} <= opening._iso_dates(text)
     assert (2027, 2, 1) not in opening._iso_dates(text)
+
+
+def test_opening_dollar_figures_must_be_in_the_house_rounding():
+    f, _ = opening.facts(POST, SOL, SS)
+    dock = {"notice": ids(f)[DOCK["title"]], "quote": "construction of a multi-mission dry dock at Norfolk Naval Shipyard"}
+    assert run([{"text": "The Navy dry dock at Norfolk Naval Shipyard has a stated capacity of $15 billion.", "sources": [dock]}]) == []
+    bad = run([{"text": "The Navy dry dock at Norfolk Naval Shipyard has a stated capacity of $15.2 billion.", "sources": [dock]}])
+    assert any("dollar figure" in x for x in bad)

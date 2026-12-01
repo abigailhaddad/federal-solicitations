@@ -94,6 +94,20 @@ class TestPickChecks:
         assert check_pick(p, [(n, "solicitation")]) is None
         assert check_pick(p | {"headline": "A $20 billion contract"}, [(n, "solicitation")])
 
+    def test_dollar_figure_is_checked_in_the_house_rounding(self):
+        # 2026-11-30: $10 million or more to the whole million; the email shows words.tidy's rounding, so a figure
+        # the model wrote more precisely passes (the email shows "$316 million") and a wrongly rounded one fails
+        n = self.notice(stated_value="$315,700,000", stated_value_quote="estimated value of $315,700,000")
+        c = [(n, "solicitation")]
+        p = {"index": 0, "why": "w", "quote": "intends to buy widgets"}
+        for h in ("A $316 million contract", "A $315,700,000 contract", "A $315.7 million contract", "A $316M contract"):
+            assert check_pick(p | {"headline": h}, c) is None, h
+        for h in ("A $320 million contract", "A $315 million contract", "A $0.3 billion contract"):
+            assert "stated value" in (check_pick(p | {"headline": h}, c) or ""), h
+        n9 = self.notice(stated_value="$9,949,000")      # $9.9 million; "$9.95 million" would show as $10 million
+        assert check_pick(p | {"headline": "A $9.9 million contract"}, [(n9, "solicitation")]) is None
+        assert check_pick(p | {"headline": "A $10 million contract"}, [(n9, "solicitation")])
+
     def test_sole_source_claim_needs_the_value(self):
         p = {"index": 0, "headline": "Army plans sole-source award", "why": "w", "quote": "intends to buy widgets"}
         assert check_pick(p, [(self.notice(), "sources_sought")])

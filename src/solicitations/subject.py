@@ -6,8 +6,8 @@ pick's checked headline and explanation and its notice's facts, and returns thre
 without the prefix. Code takes the first one that
 * fits SUBJECT_MAX_CHARS with the prefix,
 * has no date, month, "week of", question or exclamation mark, slash, or hype word,
-* has only numbers and dollar figures the pick or its notice states (a dollar figure may be shortened: "$7.5
-  billion" for "$7,500,000,000"), and
+* has only numbers and dollar figures the pick or its notice states (a dollar figure is shown in the house
+  rounding, words.round_money: "$7.5 billion" for "$7,500,000,000", "$316 million" for "$315,700,000"), and
 * has only names (capitalised words after the first) that are in the pick or its notice.
 If none passes, or the call fails, the subject is the top pick's headline cut at a word. A week with no picks has
 the name alone. The result is kept in the post file (``subject``), so the email makes no model call.
@@ -94,10 +94,9 @@ def check(text: str, pick: dict) -> list[str]:
         out.append(f"hype word: {m.group(0)!r}")
     if p := words.problems(text):
         out += p
-    allowed = [v for v, _ in _dollars(src)]
-    for v, tol in _dollars(text):
-        if not any(abs(v - a) <= max(tol, 0.05 * a) for a in allowed):
-            out.append(f"dollar figure {v:,.0f} not in the pick or its notice")
+    # as the subject is sent (words.money, see choose and subject): the house rounding of an amount in the source
+    out += [b.replace("is not a stated value", "not in the pick or its notice")
+            for b in words.money_problems(words.money(text), [v for v, _ in _dollars(src)])]
     no_money = re.sub(r"\$\s?[\d,.]+\s*(?:billion|million|thousand|[BMK]\b)?", " ", text, flags=re.I)
     src_numbers = set(re.findall(r"\d+(?:\.\d+)?", src.replace(",", "")))
     for num in re.findall(r"\d[\d,]*(?:\.\d+)?", no_money):
@@ -117,7 +116,7 @@ def choose(options: list, pick: dict, max_chars: int) -> tuple[str | None, list[
     """(the first option that fits max_chars and passes check, or None; the options turned down, with reasons)."""
     turned_down = []
     for o in options or []:
-        o = " ".join(str(o or "").split()).rstrip(".")
+        o = words.money(" ".join(str(o or "").split()).rstrip("."))   # dollar figures in the house rounding
         if o.startswith(prefix()):
             o = o[len(prefix()):].strip()
         if not o:
@@ -142,7 +141,7 @@ def subject(post: dict) -> str:
     top = None
     s = post.get("subject") or {}
     if picks and s.get("text") and len(s["text"]) <= room() and not check(s["text"], picks[0]):
-        top = s["text"]
+        top = words.money(s["text"])
     elif picks:
         top = fallback(picks[0])
     if top and DATE.search(top):   # never a date in a subject (2026-11-30), even in a headline
