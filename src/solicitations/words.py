@@ -177,9 +177,9 @@ _UNIT = {"billion": Decimal(10) ** 9, "bn": Decimal(10) ** 9, "b": Decimal(10) *
 def round_money_parts(x) -> tuple[str, str, str]:
     """(sign, number, unit 'M' or 'B') for |x| >= $1 million, by the house rule for every Federal Data Stories
     newsletter (2026-11-30): under $10 million one decimal, ".0" dropped ($4.7 million, $5 million); $10 million to
-    under $1 billion whole millions ($136 million from $135.6 million); $1 billion and up billions with at most two
-    decimals, trailing zeros dropped ($1.53 billion, $40 billion). Half-up on the decimal value: $9.95 million ->
-    $10 million, $999.5 million -> $1 billion, $1.005 billion -> $1.01 billion."""
+    under $1 billion whole millions ($136 million from $135.6 million); $1 billion and up billions with one decimal,
+    ".0" dropped ($1.5 billion from $1.53 billion, $40 billion; 2026-12-01). Half-up on the decimal value: $9.95
+    million -> $10 million, $999.5 million -> $1 billion, $1.05 billion -> $1.1 billion."""
     d = x if isinstance(x, Decimal) else Decimal(repr(float(x)))
     sign, a = ("-" if d < 0 else ""), abs(d)
 
@@ -191,11 +191,11 @@ def round_money_parts(x) -> tuple[str, str, str]:
         return sign, q(a / Decimal(10) ** 6, 1), "M"
     if Decimal(q(a / Decimal(10) ** 6, 0)) < 1000:
         return sign, q(a / Decimal(10) ** 6, 0), "M"
-    return sign, q(a / Decimal(10) ** 9, 2), "B"
+    return sign, q(a / Decimal(10) ** 9, 1), "B"
 
 
 def round_money(x) -> str:
-    """$4.7 million, $136 million, $1.53 billion (round_money_parts, in this email's word style)."""
+    """$4.7 million, $136 million, $1.5 billion (round_money_parts, in this email's word style)."""
     sign, n, u = round_money_parts(x)
     return f"{sign}${n} {'million' if u == 'M' else 'billion'}"
 

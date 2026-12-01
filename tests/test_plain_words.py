@@ -111,7 +111,7 @@ def test_a_long_title_is_cut_at_a_word_never_on_a_small_word():
 @pytest.mark.parametrize("raw,want", [
     ("$40,000,000,000", "$40 billion"), ("$7.5B", "$7.5 billion"), ("approximately $2.0B", "about $2 billion"),
     ("$110,000,000.00", "$110 million"), ("up to $25M per year", "up to $25 million per year"),
-    ("$950K", "$950,000"), ("$63,550,000,000", "$63.55 billion"),
+    ("$950K", "$950,000"), ("$63,550,000,000", "$63.6 billion"),
     ("$1,234,567", "$1.2 million"), ("$419.2M", "$419 million"), ("$315,700,000", "$316 million"),
     ("Between $380,000,000 - $600,000,000", "Between $380 million - $600 million"), ("$450,000.50", "$450,000.50"),
 ])
@@ -120,12 +120,13 @@ def test_dollar_figures_have_one_style_and_keep_their_qualifier(raw, want):
 
 
 # 2026-11-30 house rule for every Federal Data Stories newsletter: $10 million or more to the whole million; under
-# that one decimal; $1 billion and up in billions with at most two decimals. Half-up on the decimal value.
+# that one decimal; $1 billion and up in billions with one decimal (2026-12-01). Half-up on the decimal value.
 @pytest.mark.parametrize("x,want", [
     (9.94e6, "$9.9 million"), (9.95e6, "$10 million"), (10e6, "$10 million"), (10.4e6, "$10 million"),
     (10.5e6, "$11 million"), (135.6e6, "$136 million"), (5e6, "$5 million"), (4.7e6, "$4.7 million"),
-    (999.4e6, "$999 million"), (999.5e6, "$1 billion"), (999.6e6, "$1 billion"), (1.005e9, "$1.01 billion"),
-    (1_533_124_563, "$1.53 billion"), (2.2e9, "$2.2 billion"), (40e9, "$40 billion"), (-845.2e6, "-$845 million"),
+    (999.4e6, "$999 million"), (999.5e6, "$1 billion"), (999.6e6, "$1 billion"), (1.05e9, "$1.1 billion"),
+    (1.005e9, "$1 billion"), (1.2e9, "$1.2 billion"), (63.55e9, "$63.6 billion"), (264.834e9, "$264.8 billion"),
+    (1_533_124_563, "$1.5 billion"), (2.2e9, "$2.2 billion"), (40e9, "$40 billion"), (-845.2e6, "-$845 million"),
     (1e6, "$1 million"),
 ])
 def test_round_money_boundaries(x, want):
@@ -146,14 +147,16 @@ def test_money_problems_boundaries():
     assert words.money_problems("$9.9 million", [9.95e6])               # 9.95 rounds up, half-up
     assert words.money_problems("$1 billion", [999.6e6]) == []
     assert words.money_problems("$1,000 million", [999.6e6])
-    assert words.money_problems("$1.01 billion", [1.005e9]) == []
-    assert words.money_problems("$1 billion", [1.005e9])
+    assert words.money_problems("$1.1 billion", [1.05e9]) == []
+    assert words.money_problems("$1 billion", [1.05e9])
+    assert words.money_problems("$1.5 billion", [1_533_124_563]) == []
+    assert words.money_problems("$1.53 billion", [1_533_124_563])          # two decimals: not the house rounding
     assert words.money_problems("$950,000", [950_000]) == []               # under $1 million: old tolerance
     assert words.money_problems("$990,000", [950_000])
 
 
 def test_money_keeps_the_amount():
-    for raw in ("$40,000,000,000", "$7.5B", "approximately $2.0B", "$110,000,000.00", "$63,550,000,000"):   # no rounding needed
+    for raw in ("$40,000,000,000", "$7.5B", "approximately $2.0B", "$110,000,000.00", "$63,500,000,000"):   # no rounding needed
         (a, _), = digest.dollars(raw)
         (b, _), = digest.dollars(words.money(raw))
         assert a == b

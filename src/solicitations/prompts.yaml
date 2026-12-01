@@ -59,8 +59,8 @@ digest:
     - Dollar figures in words: "$40 billion", "$7.5 million", "about $2 billion"; keep the notice's own qualifier
       ("approximately" becomes "about", "up to" stays). Round them: under $10 million to one decimal ("$4.7
       million", "$5 million"); $10 million to under $1 billion to the whole million ("$316 million" for
-      $315,700,000, never "$315.7 million"); $1 billion and up in billions with at most two decimals ("$1.53
-      billion", "$2.2 billion").
+      $315,700,000, never "$315.7 million"); $1 billion and up in billions with one decimal ("$1.5
+      billion" for $1,533,124,563, never "$1.53 billion"; "$2.2 billion"; "$40 billion").
     - Don't characterize beyond the line (no "routine", "first-ever", "controversial") unless it says so.
     - "quote" must be copied exactly from that notice's line: from one of its quoted sentences or its description,
       10 to 250 characters.
@@ -100,8 +100,8 @@ subject:
       sole-source award to CAE", not "Navy awards CAE"); "may" is not "will".
     - Any number or dollar figure must be copied from the ITEM. Write a dollar figure in words, rounded: under $10
       million to one decimal ("$4.7 million"), $10 million to under $1 billion to the whole million ("$316 million"
-      for $315,700,000), $1 billion and up in billions with at most two decimals ("$7.5 billion" for
-      "$7,500,000,000", "$1.53 billion"). Never add, total or convert figures.
+      for $315,700,000), $1 billion and up in billions with one decimal ("$7.5 billion" for
+      "$7,500,000,000", "$1.5 billion" for "$1,533,124,563", never "$1.53 billion"). Never add, total or convert figures.
     - Name the agency as the ITEM's Agency line gives it, and firms as written. No codes or unexplained
       abbreviations.
     - Plain words, sentence case, no ending period.
@@ -149,7 +149,7 @@ opening:
     - Every number, date, dollar figure and name you write must appear in the notices that sentence cites. Write
       dates as "December 8". Give a dollar figure only if it is that notice's stated_value, in words and rounded:
       under $10 million to one decimal ("$4.7 million"), $10 million to under $1 billion to the whole million
-      ("$110 million", "$316 million" for $315,700,000), $1 billion and up in billions with at most two decimals.
+      ("$110 million", "$316 million" for $315,700,000), $1 billion and up in billions with one decimal ("$1.5 billion" for $1,533,124,563).
     - Do not count or compare quantities: no "most", "many", "several", "a number of", "majority", "largest",
       no totals. The page already gives the counts.
     - Say "sole source", "incumbent" or "lowest price technically acceptable" only about a notice that has that
