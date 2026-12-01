@@ -160,7 +160,7 @@ def call_model(pick: dict, client=None) -> tuple[list[str], dict]:
     if r.stop_reason != "end_turn":
         raise RuntimeError(f"model stop_reason={r.stop_reason}")
     options = json.loads(next(b.text for b in r.content if b.type == "text"))["options"]
-    pin, pout = PRICE_PER_MTOK.get(MODEL, (1.0, 5.0))
+    pin, pout = PRICE_PER_MTOK[MODEL]
     usage = {"model": MODEL, "input_tokens": r.usage.input_tokens, "output_tokens": r.usage.output_tokens,
              "cost_usd": round((r.usage.input_tokens * pin + r.usage.output_tokens * pout) / 1e6, 5)}
     return [str(o) for o in options], usage

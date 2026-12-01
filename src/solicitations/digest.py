@@ -322,7 +322,7 @@ def call_model(prompt: str, client=None) -> tuple[list[dict], dict]:
     if r.stop_reason != "end_turn":
         raise RuntimeError(f"model stop_reason={r.stop_reason}")
     picks = json.loads(next(b.text for b in r.content if b.type == "text"))["picks"]
-    pin, pout = PRICE_PER_MTOK.get(MODEL, (5.0, 25.0))
+    pin, pout = PRICE_PER_MTOK[MODEL]
     usage = {"model": MODEL, "input_tokens": r.usage.input_tokens, "output_tokens": r.usage.output_tokens,
              "cost_usd": round((r.usage.input_tokens * pin + r.usage.output_tokens * pout) / 1e6, 4)}
     return picks, usage
@@ -392,7 +392,11 @@ def main(argv=None, client=None) -> int:
             [(r, "solicitation") for r in sol if interesting(r, "solicitation")]
     prompt = PROMPT.format(n_sol=len(sol), n_ss=len(ss), n=len(cands), lo=min(3, len(cands)), hi=MAX_PICKS, today=today,
                            lines="\n".join(line(i, r, t, today) for i, (r, t) in enumerate(cands)))
-    est = len(prompt) / 3.5 * 5 / 1e6 + 8000 * 25 / 1e6
+    if MODEL not in PRICE_PER_MTOK:   # DIGEST_MODEL set to a model with no price: its cost can't be held to the limit
+        print(f"no price for {MODEL} in prompts.yaml digest.price_per_mtok; no post", file=sys.stderr)
+        return 1
+    pin, pout = PRICE_PER_MTOK[MODEL]
+    est = len(prompt) / 3.5 * pin / 1e6 + 8000 * pout / 1e6
     print(json.dumps({"candidates": len(cands), "prompt_chars": len(prompt), "estimated_max_usd": round(est, 3)}), file=sys.stderr)
     if est > a.max_usd:
         print(f"over the spending limit: estimate ${est:.2f} is over --max-usd {a.max_usd}; no post", file=sys.stderr)

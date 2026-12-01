@@ -4,7 +4,9 @@
 # extraction: the per-notice reading (run.py). The questions asked, their
 #   definitions and the rule each answer must pass are in fields.py.
 # digest:     the weekly picks (digest.py). DIGEST_MODEL in the environment
-#   overrides the model. price_per_mtok is input, output USD per million tokens.
+#   overrides the model. price_per_mtok is input, output USD per million tokens, Anthropic list prices
+#   (claude-api pricing table): Opus 5.5 $4 / $20, Haiku 5.5 $0.10 / $0.50; tests/test_prices.py pins them. Opus
+#   was $5 / $25 here until 2026-12-01.
 # opening:    the short opening paragraph (opening.py), same DIGEST_MODEL override.
 extraction:
   model: claude-haiku-5-5
@@ -15,8 +17,8 @@ digest:
   max_picks: 5
   price_per_mtok:
     claude-opus-5-5:
-    - 5.0
-    - 25.0
+    - 4.0
+    - 20.0
   prompt: |
     You help write a weekly page about federal contracting notices posted on SAM.gov. This week has
     {n_sol} solicitations for services and {n_ss} sources-sought notices (market research before a solicitation).
@@ -122,8 +124,8 @@ opening:
   model: claude-opus-5-5
   price_per_mtok:
     claude-opus-5-5:
-    - 5.0
-    - 25.0
+    - 4.0
+    - 20.0
   voice: >-
     Voice: dry and a little wry, like a colleague who reads every notice and points out the good bits. Short declarative
     sentences. Let the notice be the joke by describing it exactly; never announce that something is funny or odd.

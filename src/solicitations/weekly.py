@@ -94,10 +94,11 @@ def main(argv=None) -> int:
     # estimate ~1,068 x $0.0042 = $4.5, actual ~$2.4. $15 is about 3.3x the peak estimate and 6x its actual cost.
     ap.add_argument("--max-usd", type=float, default=15.0,
                     help="limit on each track's extraction, checked on the estimate before sending and on the actual cost after")
-    # The post: the picks call (Opus; estimate up to $0.43, actual up to $0.54 on 2026-11-02 at the $5/$25 price in
-    # prompts.yaml), the opening call ($0.15, 2026-11-23) and the subject call (under $0.01). Largest observed total
-    # about $0.70; candidates grow with the week's notices (about 2.2x at the peak week), so about $1.5 at peak.
-    # $4 is about 2.7x that peak and 5.7x the largest observed.
+    # The post: the picks call (Opus 5.5; largest 2026-11-02, 104,616 in / 853 out: $0.54 recorded at the $5/$25 then
+    # in prompts.yaml, $0.44 at the $4/$20 list price), the opening call (2026-11-23, 21,990 / 1,665: $0.15 recorded,
+    # $0.12 at list) and the subject call (under $0.01). Largest total at list prices about $0.57; candidates grow
+    # with the week's notices (about 2.2x at the peak week), so about $1.3 at peak. $4 is about 3x that peak and 7x
+    # the largest observed.
     ap.add_argument("--post-max-usd", type=float, default=4.0,
                     help="limit on the post's model calls (picks, opening, subject), estimate and actual")
     ap.add_argument("--no-publish", action="store_true")
