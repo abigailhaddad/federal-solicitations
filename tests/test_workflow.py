@@ -7,7 +7,7 @@ import yaml
 WF = yaml.safe_load((Path(__file__).resolve().parent.parent / ".github/workflows/weekly.yml").read_text())
 STEPS = WF["jobs"]["week"]["steps"]
 TOPIC_MAIL = "abigailhaddad/topic-mail/.github/"
-PIN = "@7c65d3f1c9b25b140b2490a945640b1497d803ae"
+PIN = "@403906cd2f21644cdf8ec2ed8371ce395027fd9c"
 
 
 def step(name):
@@ -18,7 +18,7 @@ def test_missing_buttondown_key_fails_the_run_instead_of_skipping_the_email():
     # the email step used to be guarded by `env.BUTTONDOWN_API_KEY != ''`, so a missing secret skipped it silently
     s = step("Send the email")
     assert "BUTTONDOWN_API_KEY" not in s["if"]
-    assert s["if"] == "github.event_name == 'schedule' || inputs.publish"
+    assert s["if"] == "github.event_name == 'schedule' || inputs.scheduled || inputs.publish"
     run = s["with"]["run"]
     guard = run.index('if [ -z "$BUTTONDOWN_API_KEY" ]')
     assert "exit 1" in run[guard:run.index("fi", guard)]
@@ -44,7 +44,25 @@ def test_failed_or_cancelled_publishing_run_opens_an_issue_from_a_separate_job()
     assert n["needs"] == "week" and n["permissions"] == {"issues": "write"} and n["if"] == "always()"
     w = n["with"]
     assert w["result"] == "${{ needs.week.result }}" and w["title"] == "Weekly run failed"
-    assert w["test"] == "${{ !inputs.publish }}"   # not --no-publish test dispatches
+    assert w["test"] == "${{ !inputs.publish && !inputs.scheduled }}"   # not --no-publish test dispatches
     assert w["body_suffix"].startswith(". The run's log and check samples are attached as weekly-${{ github.run_id }}.")
     assert not any("if" in s and "failure()" in s["if"] for s in STEPS)
     assert WF["permissions"] == {"contents": "write", "issues": "write"}
+
+
+def test_a_scheduled_dispatch_acts_as_the_scheduled_run():
+    # The newsletter-cron Worker (abigailhaddad/topic-mail cron-trigger/) starts the Monday run with a dispatch,
+    # scheduled: true, because GitHub's schedule fired hours late or not at all. It must publish, deploy, save the
+    # post, send and notify exactly as the scheduled run does, even if publish were false.
+    on = WF[True]
+    assert on["workflow_dispatch"]["inputs"]["scheduled"] == {
+        "description": "Act as the scheduled run (used by the newsletter-cron Worker)", "type": "boolean", "default": False}
+    gated = [s for s in STEPS if "inputs.publish" in s.get("if", "")]
+    assert [s["name"] for s in gated] == ["Build the site", "Deploy the site", "Save the post to the repository",
+                                          "Send the email"]
+    for s in gated:
+        assert s["if"] == "github.event_name == 'schedule' || inputs.scheduled || inputs.publish"
+    run = step("Run the week")["run"]
+    assert '[ "${{ inputs.scheduled }}" != "true" ]; then ARGS+=(--no-publish)' in run
+    assert step("Send the email")["with"]["scheduled"] == "${{ inputs.scheduled }}"
+    assert WF["jobs"]["notify"]["with"]["scheduled"] == "${{ inputs.scheduled == true }}"

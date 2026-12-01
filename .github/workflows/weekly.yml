@@ -6,6 +6,8 @@
 # without it).
 # Repository variable RFP_EMAIL_SEND=true makes the run send; otherwise it saves a checked draft. The email's
 # arguments come from topic-mail's send-mode action; a failed run opens an issue through its notify workflow.
+# The newsletter-cron Worker (abigailhaddad/topic-mail cron-trigger/) starts the Monday run on time with a dispatch,
+# scheduled: true, which publishes and sends exactly as the scheduled run does.
 name: Weekly run
 
 on:
@@ -20,6 +22,10 @@ on:
         description: "Publish (dataset, site, email)"
         type: boolean
         default: true
+      scheduled:
+        description: "Act as the scheduled run (used by the newsletter-cron Worker)"
+        type: boolean
+        default: false
 
 concurrency:
   group: weekly
@@ -58,7 +64,7 @@ jobs:
           # Remove --skip-piee once a sample of PIEE-sourced values passes the same check as SAM.gov ones.
           ARGS=(--skip-piee)
           if [ -n "${{ inputs.week }}" ]; then ARGS+=(--week "${{ inputs.week }}"); fi
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.publish }}" != "true" ]; then ARGS+=(--no-publish); fi
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.publish }}" != "true" ] && [ "${{ inputs.scheduled }}" != "true" ]; then ARGS+=(--no-publish); fi
           uv run python -m solicitations.weekly "${ARGS[@]}"
 
       - name: Keep the run's log and check samples
@@ -74,11 +80,11 @@ jobs:
           retention-days: 90
 
       - name: Build the site
-        if: github.event_name == 'schedule' || inputs.publish
+        if: github.event_name == 'schedule' || inputs.scheduled || inputs.publish
         run: uv run python -m solicitations.site --out site/dist
 
       - name: Deploy the site
-        if: github.event_name == 'schedule' || inputs.publish
+        if: github.event_name == 'schedule' || inputs.scheduled || inputs.publish
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -87,7 +93,7 @@ jobs:
           command: pages deploy site/dist --project-name=rfp-watch --branch=main
 
       - name: Save the post to the repository
-        if: github.event_name == 'schedule' || inputs.publish
+        if: github.event_name == 'schedule' || inputs.scheduled || inputs.publish
         run: |
           # This step runs after the ~2-3 hour pipeline, and the job can also sit behind another
           # run in the `weekly` concurrency group before it starts (actions/checkout fetched main
@@ -123,8 +129,8 @@ jobs:
       # send-mode: scheduled runs and publishing dispatches both send with RFP_EMAIL_SEND "true" (--send), else save
       # a checked draft (no arguments). This workflow has no example or mode input.
       - name: Send the email
-        if: github.event_name == 'schedule' || inputs.publish
-        uses: abigailhaddad/topic-mail/.github/actions/send-mode@7c65d3f1c9b25b140b2490a945640b1497d803ae
+        if: github.event_name == 'schedule' || inputs.scheduled || inputs.publish
+        uses: abigailhaddad/topic-mail/.github/actions/send-mode@403906cd2f21644cdf8ec2ed8371ce395027fd9c
         with:
           run: |
             # A missing key fails the run (it used to skip this step silently, so a week could go unsent unnoticed).
@@ -136,6 +142,7 @@ jobs:
             uv run python -m solicitations.email "$post" "$@"
           automatic-events: "schedule workflow_dispatch"
           send-enabled: ${{ vars.RFP_EMAIL_SEND }}
+          scheduled: ${{ inputs.scheduled }}
           send-args: --send
           draft-args: none
 
@@ -144,12 +151,13 @@ jobs:
   notify:
     needs: week
     if: always()
-    uses: abigailhaddad/topic-mail/.github/workflows/notify.yml@7c65d3f1c9b25b140b2490a945640b1497d803ae
+    uses: abigailhaddad/topic-mail/.github/workflows/notify.yml@403906cd2f21644cdf8ec2ed8371ce395027fd9c
     permissions:
       issues: write
     with:
       result: ${{ needs.week.result }}
       title: Weekly run failed
       # a --no-publish dispatch is a test and opens nothing (no example or mode input in this workflow)
-      test: ${{ !inputs.publish }}
+      test: ${{ !inputs.publish && !inputs.scheduled }}
+      scheduled: ${{ inputs.scheduled == true }}
       body_suffix: ". The run's log and check samples are attached as weekly-${{ github.run_id }}. If the failure came after the hf step, the week is already on Hugging Face; a re-run of the same week uploads only the card for a week that is already there."
