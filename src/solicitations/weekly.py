@@ -13,8 +13,10 @@ Default week: the last full Monday–Sunday week before today (UTC). Steps, each
   7. digest   the week's post; fails if its estimate or actual cost is over --post-max-usd
   8. hf       the dataset (this week's files and the card)
 Nothing is published with --no-publish. Each step's summary goes to work/weekly_<week>.json.
-A step over its spending limit exits nonzero, so this run fails before the dataset upload and before the
-workflow's site, post and email steps: no email goes out for that week, and the failed run opens an issue.
+A SAM.gov archive that cannot be downloaded fails the run (except the new fiscal year's file in October, before
+SAM.gov writes it; see download_archives). A step over its spending limit exits nonzero. Either way this run fails
+before the dataset upload and before the workflow's site, post and email steps: no email goes out for that week,
+and the failed run opens an issue.
 """
 from __future__ import annotations
 
@@ -58,6 +60,42 @@ def download(url: str, dest: Path) -> Path:
                 fh.write(chunk)
     tmp.rename(dest)
     return dest
+
+
+# SAM.gov writes a fiscal year's archive file (notices posted in that year that are no longer active) once the year
+# has archived notices; its S3 bucket answers 403 AccessDenied, not 404, for a file that is not there (checked
+# 2026-12-01: FY2028 gives 403; FY2020-FY2027 give 200, all rewritten Sunday 2026-11-29 15:32-15:39 UTC). FY2027's
+# file (by PostedDate: only Oct-Nov 2026 notices) was there by 2026-10-16, when the J&A repo's first commit read it
+# (its collection runs of 2026-10-17 and 2026-10-18 found it unchanged). When in October SAM.gov first writes the new
+# year's file is not known, so a missing file for the year that has just started is accepted through October 31;
+# after that, or for any earlier year, it is a gap.
+NEW_FY_GRACE_DAYS = 31
+NOT_THERE = (403, 404)
+
+
+def archive_missing_ok(fy: int, status: int | None, today: dt.date) -> bool:
+    """True only for the expected case: SAM.gov has not written the archive for the fiscal year that started within
+    the last NEW_FY_GRACE_DAYS days (status 403/404). Any other year, a later date, or another error is a gap."""
+    fy_start = dt.date(fy - 1, 10, 1)
+    return status in NOT_THERE and fy_start <= today < fy_start + dt.timedelta(days=NEW_FY_GRACE_DAYS)
+
+
+def download_archives(start: dt.date, dest: Path, today: dt.date, log: dict) -> list[Path]:
+    """The fiscal-year archive(s) that can hold the week. A missing archive fails the run (SystemExit) unless it is
+    the new fiscal year's file early in October (archive_missing_ok), which is recorded under archives_missing.
+    Without the archive, the week's notices that SAM.gov has already archived are in no file we read, so the
+    week's tables and email would leave them out without saying so."""
+    files = []
+    for fy in fiscal_years(start):
+        try:
+            files.append(download(ARCHIVE.format(fy=fy), dest / f"FY{fy}.csv"))
+        except requests.HTTPError as e:
+            status = e.response.status_code if e.response is not None else None
+            if not archive_missing_ok(fy, status, today):
+                raise SystemExit(f"SAM.gov's FY{fy} archive could not be downloaded ({e}); the week's archived "
+                                 "notices would be missing, so the run stops: no dataset upload, post or email")
+            log.setdefault("archives_missing", []).append(f"FY{fy}: {e} (new fiscal year, not written yet)")
+    return files
 
 
 def check_week_not_empty(week: str, n_records: int, n_tracked: int) -> None:
@@ -114,11 +152,7 @@ def main(argv=None) -> int:
     log: dict = {"week": week, "started": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")}
 
     files = [download(ACTIVE, w / "csv" / "active.csv")]
-    for fy in fiscal_years(start):
-        try:
-            files.append(download(ARCHIVE.format(fy=fy), w / "csv" / f"FY{fy}.csv"))
-        except requests.HTTPError as e:   # the new year's archive may not exist yet
-            log.setdefault("archives_missing", []).append(f"FY{fy}: {e}")
+    files += download_archives(start, w / "csv", dt.datetime.now(dt.timezone.utc).date(), log)
     week_csv = w / "week.csv"
     step("week", ["solicitations.week", "--from", week, "--to", end, *map(str, files), "--out", str(week_csv)], log)
 
