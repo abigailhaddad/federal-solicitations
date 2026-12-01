@@ -31,7 +31,7 @@ import json
 import os
 import re
 
-from . import fields
+from . import fields, words
 from .config import CONFIG
 
 _CFG = CONFIG["opening"]   # prompts.yaml
@@ -79,8 +79,7 @@ def notice_fact(nid: str, r: dict, track: str) -> dict:
     which drops held fields, and drop_held is applied again for safety."""
     r = {k: v for k, v in r.items() if k not in set(fields.held_columns(track, r))}
     f = {"id": nid, "kind": "sources-sought notice" if track == "sources_sought" else "solicitation",
-         "title": clean(r.get("title")), "agency": clean(r.get("agency")),
-         "sub_tier": clean(r.get("sub_tier")) if r.get("sub_tier") != r.get("agency") else None,
+         "title": words.clean_title(r.get("title"), 250), "agency": words.agency_name(r),
          "office": clean(r.get("office")), "kind_of_work": group_of(r),
          "responses_due": (r.get("response_deadline") or "")[:10] or None}
     if r.get("sole_source_intent"):
@@ -265,6 +264,11 @@ def _iso_dates(text: str) -> set[tuple[int, int, int]]:
     out |= {(int(y), int(m), int(d)) for m, d, y in re.findall(r"\b(\d{1,2})/(\d{1,2})/(\d{4})\b", text)}
     for mo, d, y in re.findall(r"\b(" + "|".join(MONTHS) + r")\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})", text):
         out.add((int(y), MONTHS.index(mo) + 1, int(d)))
+    # day before month, the year given once or not at all: "7 December to 11 December 2026" (2026-11-30: the Nov 23
+    # opening was dropped for "December 7 to December 11"); a date without its year matches only a sentence's date
+    # without a year (year 0)
+    for d, mo, y in re.findall(r"\b(\d{1,2})(?:st|nd|rd|th)?\s+(" + "|".join(MONTHS) + r")\.?(?:,?\s+(\d{4}))?", text, re.I):
+        out.add((int(y) if y else 0, MONTHS.index(mo.capitalize()) + 1, int(d)))
     return out
 
 
@@ -294,7 +298,9 @@ def sentence_problems(s: dict, f: dict, index: dict) -> list[str]:
         out.append(f"{label}: no checked source")
         return out
     # what this sentence may draw names and numbers from: its cited notices, the week, the group names
-    ctx = " \n ".join(facts_text(notice_fact(nid, r, t)) + " " + " ".join(quotable(r, t).values())
+    # the facts show the agency in plain words (words.agency_name); SAM.gov's own names count too
+    ctx = " \n ".join(facts_text(notice_fact(nid, r, t)) + " " + " ".join(quotable(r, t).values()) + " "
+                      + " ".join(str(r.get(k) or "") for k in ("agency", "sub_tier", "office"))
                       for nid, r, t in cited)
     ctx += " \n " + f["week"]["from"] + " " + f["week"]["through"] + " " + " ".join(PSC_GROUPS.values()) + " " + PRODUCTS
     if "!" in text:
@@ -319,7 +325,7 @@ def sentence_problems(s: dict, f: dict, index: dict) -> list[str]:
             out.append(f"{label}: date not in its cited notices: {m.group(0)!r}")
     words = {w.casefold() for w in re.findall(r"[A-Za-z][A-Za-z'’]*", ctx)}
     for w in re.findall(r"[A-Za-z][A-Za-z'’]*", no_money):   # "$950M" is not a name
-        w2 = re.sub(r"['’]s$", "", w)
+        w2 = re.sub(r"['’]s?$", "", w)   # "Engineers'" as well as "Engineer's" (dropped the Nov 23 opening)
         if w2[0].isupper() and w2.casefold() not in words and w2.casefold() not in ALLOWED_CAPS:
             out.append(f"{label}: word not in its cited notices: {w2!r}")
     for m in COUNT_RE.finditer(text):   # "two notices": the number of notices this sentence cites

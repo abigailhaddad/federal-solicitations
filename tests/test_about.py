@@ -20,7 +20,7 @@ def test_about_page_hard_codes_nothing_that_drifts(tmp_path):
     assert not re.search(r"\$\s?\d", text)
     assert not re.search(r"\d", text), "no numbers (counts, thresholds, dates) on the about page"
     for name, stage in CONFIG.items():
-        if name == "text":
+        if name == "text" or "model" not in stage:   # plain: is word lists, not a model stage
             continue
         assert str(stage["model"]) not in main
         for key in ("prompt", "voice"):

@@ -36,7 +36,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import fields
+from . import fields, words
 from .config import CONFIG
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -173,9 +173,13 @@ def line(i: int, r: dict, track: str, today: str) -> str:
     desc = re.sub(r"\s+", " ", r.get("description") or "")[:250]
     op = deadline_open(r, today)
     dl = f"deadline {r.get('response_deadline') or '-'}" + ("" if op is None else (" (open)" if op else " (passed)"))
-    bits = [f"[{i}] {'SOURCES SOUGHT' if track == 'sources_sought' else 'SOLICITATION'}: {r['title']}",
-            f"{r['agency']} / {r['sub_tier']} / {r['office']}", dl, f"PSC {r.get('psc') or '-'}",
-            f"set-aside field: {r.get('set_aside_sam') or 'none'}"]
+    # 2026-11-30: plain names, titles and kinds of work, no codes (the Nov 23 picks copied "NAWC Training Systems
+    # Div", "PSC DA10" and "INL" from these lines)
+    from .opening import group_of
+    bits = [f"[{i}] {'SOURCES SOUGHT' if track == 'sources_sought' else 'SOLICITATION'}: {words.clean_title(r['title'], 250)}",
+            f"agency: {words.agency_name(r)}", f"office as SAM.gov writes it: {r.get('office') or '-'}", dl,
+            f"kind of work: {group_of(r) or '-'}" + (" (professional service)" if skilled(r) else ""),
+            f"set-aside field: {words.set_aside(r.get('set_aside_sam')) or 'none'}"]
     if r.get("sole_source_intent"):
         bits.append(f'plans sole source to: {r["sole_source_intent"]} ("{q(r["sole_source_intent_quote"])}")')
     if r.get("incumbent_quote"):
@@ -266,6 +270,20 @@ def drop_deadline_sentences(why: str, deadline: str | None) -> str:
     return " ".join(kept) if kept else why
 
 
+def tidy_pick(p: dict, r: dict) -> dict:
+    """A kept pick in the house style (2026-11-30, words.tidy): no "responses are still open" filler, no NAICS or PSC
+    codes, no "word/word" slashes, dollar figures in words; an abbreviation in the explanation spelled out from the
+    notice's own text where it has one. Abbreviations still unexplained are listed under ``style_warnings``."""
+    text = " ".join(str(v) for k, v in r.items() if isinstance(v, str))
+    known = " ".join(x for x in (words.agency_name(r), r.get("sole_source_intent"), r.get("incumbent_firm"),
+                                 r.get("sub_tier")) if x)
+    headline = words.tidy(p["headline"]).rstrip(".")
+    why = words.expand_acronyms(words.tidy(p["why"]), text, known)
+    out = {**p, "headline": headline, "why": why}
+    warn = [f"unexplained abbreviation: {a}" for a in words.unexplained(f"{headline} {why}", known)]
+    return out | ({"style_warnings": warn} if warn else {})
+
+
 def fact(r: dict, track: str) -> dict:
     keep = ["notice_id", "sam_link", "solicitation_number", "title", "notice_type", "agency", "sub_tier", "office",
             "posted", "response_deadline", "set_aside_sam", "naics", "psc", "evaluation_basis", "evaluation_basis_quote",
@@ -316,9 +334,9 @@ def build(sol: list[dict], ss: list[dict], picks: list[dict], usage: dict, cands
             dropped.append({**p, "dropped_because": why_not})
             continue
         r, track = cands[p["index"]]
-        kept.append({"headline": p["headline"].strip(),
-                     "why": drop_deadline_sentences(p["why"].strip(), r.get("response_deadline")),
-                     "quote": p["quote"].strip(), "notice": fact(r, track)})
+        kept.append(tidy_pick({"headline": p["headline"].strip(),
+                               "why": drop_deadline_sentences(p["why"].strip(), r.get("response_deadline")),
+                               "quote": p["quote"].strip(), "notice": fact(r, track)}, r))
         if len(kept) == MAX_PICKS:
             break
     week_end = (dt.date.fromisoformat(week_start) + dt.timedelta(days=6)).isoformat()
@@ -374,6 +392,10 @@ def main(argv=None, client=None) -> int:
     # raises; a failed check leaves the opening out of the post and the email, and the reasons in the post file.
     from . import opening
     post["opening"] = opening.scrub(opening.write(post, sol, ss, client))
+    # The email subject: a third, cheap call for the top pick, checked in code (subject.py); never raises.
+    from . import subject
+    post["subject"] = subject.write(post, client)
+    print(json.dumps({"subject": post["subject"]}, indent=1, ensure_ascii=False), file=sys.stderr)
     print(json.dumps({"opening": {k: post["opening"].get(k) for k in ("status", "text", "problems")}
                       if post["opening"] else None}, indent=1, ensure_ascii=False), file=sys.stderr)
     print(json.dumps({"week": week_start, "summary": post["summary"], "picks": [p["headline"] for p in post["picks"]],

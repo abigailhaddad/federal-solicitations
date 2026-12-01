@@ -16,8 +16,10 @@ from pathlib import Path
 
 from topic_mail import footer, send
 
+from . import words
 from .digest import scrub_post
 from .opening import kept_text
+from .subject import subject
 from .site import PROJECT_URL, SITE_URL, TITLE, T, date_label, week_label
 
 TOPIC = TITLE   # the Buttondown tag: text.name in prompts.yaml
@@ -31,12 +33,12 @@ def md(s) -> str:
 
 
 EMAIL_LARGEST = 3   # the email lists the three largest stated values; the web page lists ten
-TITLE_CHARS = 90    # list items in the email show the notice title up to this length, as plain text
 
 
 def short(t) -> str:
-    t = " ".join(str(t or "").split())
-    return t if len(t) <= TITLE_CHARS else t[:TITLE_CHARS].rsplit(" ", 1)[0].rstrip(",;:-") + "…"
+    """A notice title in plain words, cut at a word (words.clean_title: no leading product code, part numbers or
+    shouting capitals; 2026-11-30)."""
+    return words.clean_title(t)
 
 
 def ref(n: dict) -> str:
@@ -45,14 +47,25 @@ def ref(n: dict) -> str:
     return f"[{md(n.get('solicitation_number') or T['notice_link'])}]({n['sam_link']}) {md(short(n['title']))}"
 
 
+def kind(n: dict) -> str:
+    ss = n.get("track") == "sources_sought" or (not n.get("track") and n.get("notice_type") == "Sources Sought")
+    return T["kind_sources_sought"] if ss else T["kind_solicitation"]
+
+
 def pick_meta(n: dict) -> str:
-    """A pick's line under its headline: agency · notice type · NAICS · set-aside, each only when the notice has it
-    (SAM's "No Set aside used" counts as none, as on the web page). 2026-11-29: replaces the notice's all-caps title."""
-    aside = n.get("set_aside_sam")
-    parts = [n.get("sub_tier") or n.get("agency"), n.get("notice_type"),
-             T["email_naics"].format(code=n["naics"]) if n.get("naics") else None,
-             T["email_set_aside"].format(value=aside) if aside and aside != "No Set aside used" else None]
+    """A pick's line under its headline: agency · kind of notice · industry · set-aside, each only when the notice
+    has it, all in plain words (2026-11-30: "State Department", not "STATE, DEPARTMENT OF"; the NAICS industry's
+    title, not its code; the set-aside without its FAR citation; SAM's "No Set aside used" counts as none)."""
+    parts = [words.agency_name(n), kind(n), words.naics_title(n.get("naics")), words.set_aside(n.get("set_aside_sam"))]
     return " · ".join(md(x) for x in parts if x)
+
+
+def who(n: dict) -> str:
+    return md(words.agency_name(n))
+
+
+def value(n: dict) -> str:
+    return md(words.money(n.get("stated_value")))
 
 
 def email_sole_source(p: dict) -> tuple[list[dict], int, int]:
@@ -86,7 +99,7 @@ def body(p: dict) -> str:
     as_of = p.get("as_of") or p["built_at"][:10]
     url = f"{SITE_URL}/posts/{p['week_start']}"
     lead = kept_text(p)   # the checked opening on what the week's notices are buying (opening.py), if it passed
-    out = ([md(lead), ""] if lead else []) + [
+    out = ([md(words.money(lead)), ""] if lead else []) + [
         T["email_intro"].format(week=week_label(p), url=url), ""]
     # 2026-11-28 house rule: the first pick under "Top item", the rest under one heading, no numbers
     for i, x in enumerate(p["picks"]):
@@ -95,9 +108,9 @@ def body(p: dict) -> str:
             out += [f"## {T['email_top_heading']}", ""]
         elif i == 1:
             out += [f"## {T['email_also_heading']}", ""]
-        out += [f"### {md(x['headline'])}", "",
+        out += [f"### {md(words.tidy(x['headline']))}", "",
                 pick_meta(n), "",
-                md(x["why"]), "",
+                md(words.tidy(x["why"])), "",
                 f"[{T['notice_link']}]({n['sam_link']})" + (T["email_due"].format(date=date_label(n['response_deadline'])) if n.get("response_deadline") else ""), ""]
     # What the email lists (the web page lists everything; see email_lists):
     ss, n_closed, n_picked = email_sole_source(p)
@@ -105,20 +118,15 @@ def body(p: dict) -> str:
         out += [f"## {T['email_sole_heading']}", ""]
         for n in ss:
             due = T["email_sole_due"].format(date=date_label(n['response_deadline'])) if n.get("response_deadline") else ""
-            out.append(f"- **{md(n['sole_source_intent'])}**: {ref(n)}, {md(n.get('sub_tier') or n.get('agency'))}{due}")
+            out.append(f"- **{md(n['sole_source_intent'])}**: {ref(n)}, {who(n)}{due}")
         out.append("")
-    left = [T["email_closed"].format(n=n_closed) if n_closed else "",
-            T["email_picked"].format(n=n_picked) if n_picked else ""]
-    left = [x for x in left if x]
-    if left:
-        out += [T["email_not_listed"].format(left=T["email_and"].join(left), url=url), ""]
-    lv, lv_picked = email_largest(p)
+    if n_closed and ss:
+        out += [(T["email_closed_one"] if n_closed == 1 else T["email_closed_many"]).format(n=n_closed, url=url), ""]
+    lv, _ = email_largest(p)
     if lv:
         out += ["## " + T["email_largest_heading"], ""]
-        out += [f"- **{md(n['stated_value'])}**: {ref(n)}, {md(n.get('sub_tier') or n.get('agency'))}" for n in lv]
+        out += [f"- **{value(n)}**: {ref(n)}, {who(n)}" for n in lv]
         out.append("")
-        if lv_picked:
-            out += [T["email_largest_not_listed"].format(left=T["email_picked"].format(n=lv_picked)), ""]
     # The counts (how offers will be judged, notices per field) are on the web page, not in the email. 2026-11-28:
     # one short line points there; how the values are read and checked is on the about page (HOW_LINE).
     out += [T["email_everything"].format(url=url), "", HOW_LINE]
@@ -135,14 +143,13 @@ def main(argv=None) -> int:
     ap.add_argument("--print", action="store_true", help="print the email and exit")
     a = ap.parse_args(argv)
     p = scrub_post(json.loads(a.post.read_text()))   # fields held from publishing (fields.HELD) never go out
-    subject = (T["subject"].format(name=TITLE, week=week_label(p))
-               + (T["subject_pick"].format(headline=p['picks'][0]['headline']) if p["picks"] else ""))
+    subj = subject(p)   # no date (2026-11-30); the stored, checked subject or the top headline cut at a word
     text = body(p)
     if a.print:
-        print(subject + "\n\n" + text)
+        print(subj + "\n\n" + text)
         return 0
     mode = "dry-run" if a.dry_run else ("send" if a.send else "draft")
-    r = send(TOPIC, subject[:250], text, edition=p["week_start"], mode=mode, preview_to=a.preview_to or None)
+    r = send(TOPIC, subj[:250], text, edition=p["week_start"], mode=mode, preview_to=a.preview_to or None)
     print(json.dumps({k: r.get(k) for k in ("action", "id", "status", "url")}))
     return 0
 

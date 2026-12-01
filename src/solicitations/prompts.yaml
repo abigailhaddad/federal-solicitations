@@ -21,9 +21,10 @@ digest:
     You help write a weekly page about federal contracting notices posted on SAM.gov. This week has
     {n_sol} solicitations for services and {n_ss} sources-sought notices (market research before a solicitation).
     Today is {today}. Below are the {n} that have something a reader might care about, one per line, each starting
-    with its [index]. Each line has the notice's title, agency, response deadline (and whether it has passed), the
-    product service code (PSC), the SAM.gov set-aside field, the opening of its SAM.gov description, and values
-    read from its documents, each followed by the document sentence it came from.
+    with its [index]. Each line has the notice's title, the agency (in plain words) and the office as SAM.gov writes
+    it, the response deadline (and whether it has passed), the kind of work, the SAM.gov set-aside field, the
+    opening of its SAM.gov description, and values read from its documents, each followed by the document sentence
+    it came from.
 
     Readers: reporters covering federal contracting, congressional staff, and government contracts lawyers. The
     largest dollar values are already listed on the page by code, so do not spend picks on size alone. Pick {lo} to
@@ -32,7 +33,7 @@ digest:
        when others can respond or object).
     2. An incumbent being extended, bridged, given a follow-on, or replaced.
     3. Lowest price technically acceptable (LPTA) or lowest-price evaluation for professional, IT, research or
-       advisory services (PSC starting with R, D, B or A), where judging on price alone stands out.
+       advisory services (lines marked "professional service"), where judging on price alone stands out.
     4. Anything else that stands out for what is being bought: an unusual contract type or structure, a very large
        single award, an odd requirement.
     At most one pick may be chosen mainly for its dollar size. Prefer notices whose deadline has not passed. Do not
@@ -41,15 +42,77 @@ digest:
 
     Rules:
     - Use ONLY what the line says. No outside knowledge about companies, programs, laws or people.
-    - Name agencies, offices and firms exactly as written; do not expand abbreviations.
+    - Name the agency as the line's "agency:" gives it ("State Department", "Navy", "Food and Drug
+      Administration"), never in SAM.gov's capitals ("STATE, DEPARTMENT OF") or by an office code
+      ("NAWC TRAINING SYSTEMS DIV"). Name firms exactly as written.
+    - No codes: never write a NAICS code, product service code (PSC) or set-aside code. Say what is being bought in
+      plain words.
+    - Abbreviations: spell out an abbreviation the line spells out ("International Narcotics and Law Enforcement
+      Affairs (INL)"); one the line does not spell out, describe in plain words or leave out. FDA, NASA, IT and U.S.
+      are fine as they are.
+    - Do not copy a notice's title when it is in capitals or carries codes or part numbers; describe the work.
+    - Do not say that responses are open or still open, that the notice is open, or that others can still respond:
+      the deadline is shown beside each pick. Do not give the deadline either.
+    - Call a sources-sought notice a "sources-sought notice", not "Sources Sought". The email explains the term once
+      at the top, so don't explain it again.
+    - No slashes between words ("biometrics/facial recognition"): write "and" or "or".
+    - Dollar figures in words: "$40 billion", "$7.5 million", "about $2 billion"; keep the notice's own qualifier
+      ("approximately" becomes "about", "up to" stays).
     - Don't characterize beyond the line (no "routine", "first-ever", "controversial") unless it says so.
     - "quote" must be copied exactly from that notice's line: from one of its quoted sentences or its description,
       10 to 250 characters.
     - State a dollar amount only if it is the notice's stated value.
-    - headline: plain, specific, no hype, at most 120 characters. why: 1 to 3 sentences.
+    - headline: plain, specific, no hype, at most 100 characters. why: 1 to 3 sentences.
 
     Notices:
     {lines}
+# subject (2026-11-30): the email subject, the way federal-ja-documents writes its own (digest prompts.yaml
+# subject:): written for the top pick AFTER the picks are checked (digest.build), from that pick's checked headline
+# and explanation and its notice's facts only. The code puts "<name>: " in front, takes the first option that fits
+# max_chars and passes subject.check, and otherwise uses the headline cut at a word. No date (the owner, Nov 30:
+# no "week of November 23–29, 2026" in any subject). Haiku can't count characters, so it is asked for three
+# options, longest to shortest. <<MAX>> and <<PREFIX>> are filled in by the code.
+subject:
+  model: claude-haiku-5-5
+  # with structured output the model thinks first: 400 tokens ran out before any answer (stop_reason=max_tokens,
+  # 2026-11-30, as in ota-watch)
+  effort: low
+  max_tokens: 4000
+  max_chars: 70
+  price_per_mtok:
+    claude-haiku-5-5:
+    - 0.1
+    - 0.5
+  prompt: |-
+    You write the email subject line for "RFP Watch", a weekly email about U.S. federal solicitations and
+    sources-sought notices posted on SAM.gov. The code puts "<<PREFIX>> " in front of what you write, so write ONLY
+    the rest. It is about the week's top item, below.
+
+    Rules:
+    - At most <<MAX>> characters, counting spaces. Shorter is fine.
+    - No date, month or week. No emoji. No hype words ("shocking", "massive", "whoa", "stunning"). No question
+      marks, exclamation marks or slashes.
+    - Use only facts in the ITEM below. Do not add anything from outside knowledge.
+    - Keep the notice's strength of language: a planned or proposed award is not a done one ("Navy plans
+      sole-source award to CAE", not "Navy awards CAE"); "may" is not "will".
+    - Any number or dollar figure must be copied from the ITEM. You may write a dollar figure in words ("$7.5
+      billion" for "$7,500,000,000"), but never add, total or convert figures.
+    - Name the agency as the ITEM's Agency line gives it, and firms as written. No codes or unexplained
+      abbreviations.
+    - Plain words, sentence case, no ending period.
+    - Each option must read as a complete, grammatical headline. To make it shorter, leave out a whole detail; never
+      drop the noun a word belongs to ("plans sole-source biometrics for IDEMIA" is broken; "plans sole-source
+      biometrics award to IDEMIA" is fine).
+
+    Format: who (the agency) plans or does what, then the one fact that makes this notice stand out (a named firm,
+    an incumbent, a dollar figure, judging on price alone). Example shape: 'State Department plans sole-source
+    biometrics award to IDEMIA'.
+
+    Give THREE options, from longest to shortest, each a complete subject in this format. The first may be up to
+    <<MAX>> characters; make the last clearly short (about 40 characters). Every option must keep the one most
+    important fact. The code uses the first option that fits and passes its checks.
+
+    ITEM
 opening:
   model: claude-opus-5-5
   price_per_mtok:
@@ -116,24 +179,22 @@ text:
     other: other
   notice_link: Notice on SAM.gov
   # the email
-  subject: "{name}: week of {week}"
-  subject_pick: " — {headline}"
+  # the subject: the name and a short version of the top pick (subject.py); a week with no picks has the name alone
+  subject: "{name}: {top}"
   email_intro: >-
-    Federal services and construction solicitations and sources-sought notices posted on SAM.gov, {week}. [Read it
-    on the web]({url}).
+    Federal services and construction solicitations and sources-sought notices (market research before a
+    solicitation) posted on SAM.gov, {week}. [Read it on the web]({url}).
   email_due: " · responses due {date}"
-  email_naics: "NAICS {code}"
-  email_set_aside: "set-aside: {value}"
-  email_sole_heading: Planned sole-source awards, responses still open
+  email_sole_heading: Planned sole-source awards open for responses
   email_sole_due: ", responses due {date}"
-  email_closed: "{n} whose response period has closed"
-  email_picked: "{n} picked out above"
-  email_and: " and "
-  email_not_listed: "Not listed here: {left} (planned sole-source awards; all are on [the web page]({url}))."
+  # after the list: the planned sole-source awards left out because their response period has closed (the picks
+  # are not repeated below, and need no line)
+  email_closed_one: "One more planned sole-source award, whose response period has closed, is on [the web page]({url})."
+  email_closed_many: >-
+    {n} more planned sole-source awards, whose response periods have closed, are on [the web page]({url}).
   email_top_heading: Top item
   email_also_heading: Also this week
   email_largest_heading: Largest stated values
-  email_largest_not_listed: "Not listed here: {left}."
   email_everything: "[Everything this week]({url}), with sources."
   # the email's last line is topic_mail.footer(); its words are in topic-mail's text.yaml
   # the site and feed
@@ -216,3 +277,88 @@ text:
   feed_description: "{tagline}."
   not_found_title: Not found · {name}
   not_found: Not found
+
+# plain: SAM.gov's raw wording in plain words for the email (words.py, 2026-11-30 quality pass on the Nov 23–29
+# email, which showed "STATE, DEPARTMENT OF", "NAICS 5132", "J041--FY27 TempTrak Monitoring" and "$40,000,000,000").
+plain:
+  # SAM.gov's department or sub-tier name -> the name the email uses. Names not listed follow the general rule in
+  # words.py ("X, DEPARTMENT OF" -> "Department of X", "US " -> "U.S. ", a trailing "(ABBR)" dropped, title case).
+  names:
+    "AGRICULTURE, DEPARTMENT OF": Agriculture Department
+    "COMMERCE, DEPARTMENT OF": Commerce Department
+    "DEPT OF DEFENSE": Defense Department
+    "EDUCATION, DEPARTMENT OF": Education Department
+    "ENERGY, DEPARTMENT OF": Energy Department
+    "HEALTH AND HUMAN SERVICES, DEPARTMENT OF": Department of Health and Human Services
+    "HOMELAND SECURITY, DEPARTMENT OF": Department of Homeland Security
+    "HOUSING AND URBAN DEVELOPMENT, DEPARTMENT OF": Department of Housing and Urban Development
+    "INTERIOR, DEPARTMENT OF THE": Interior Department
+    "JUSTICE, DEPARTMENT OF": Justice Department
+    "LABOR, DEPARTMENT OF": Labor Department
+    "STATE, DEPARTMENT OF": State Department
+    "TRANSPORTATION, DEPARTMENT OF": Transportation Department
+    "TREASURY, DEPARTMENT OF THE": Treasury Department
+    "VETERANS AFFAIRS, DEPARTMENT OF": Department of Veterans Affairs
+    "DEPT OF THE NAVY": Navy
+    "DEPT OF THE ARMY": Army
+    "DEPT OF THE AIR FORCE": Air Force
+    "DEPT OF DEFENSE EDUCATION ACTIVITY (DODEA)": Department of Defense Education Activity
+    "ARMY AIR FORCE EXCHANGE SERVICE (AAFES)": Army and Air Force Exchange Service
+    "FEDERAL PRISON SYSTEM / BUREAU OF PRISONS": Bureau of Prisons
+    "FEDERAL PRISON INDUSTRIES, INC": Federal Prison Industries
+    "INTERNATIONAL BOUNDARY AND WATER COMMISSION: US-MEXICO": International Boundary and Water Commission
+    "UNITED STATES AGENCY FOR GLOBAL MEDIA, BBG": U.S. Agency for Global Media
+    "THE UNITED STATES SENATE SERGEANT AT ARMS": Senate Sergeant at Arms
+    "SENATE, THE": Senate
+    "US CENSUS BUREAU": Census Bureau
+    "POSTAL SERVICE": Postal Service
+    "IMMEDIATE OFFICE OF THE SECRETARY OF DEFENSE": Office of the Secretary of Defense
+  # Sub-tiers that say nothing without their department (every department has an "Office of the Secretary"): the
+  # email names the department instead.
+  generic_sub_tiers:
+    - DEPARTMENTAL OFFICES
+    - OFFICE OF THE SECRETARY
+    - OFFICES, BOARDS AND DIVISIONS
+    - OFFICE OF PROCUREMENT OPERATIONS
+    - OFFICE OF INTERGOVERNMENTAL AND EXTERNAL AFFAIRS
+    - USDA, DEPARTMENTAL ADMINISTRATION
+  generic_sub_tier_starts:
+    - OFFICE OF THE ASSISTANT SECRETARY FOR
+  # SAM.gov's set-aside field -> plain words; a value not listed loses its "(FAR ...)" citation
+  no_set_aside: [No Set aside used]
+  set_asides:
+    "Small Business Set Aside - Total": small business set-aside
+    "Small Business Set Aside - Partial": partial small business set-aside
+    "Service-Disabled Veteran-Owned Small Business (SDVOSB) Set-Aside (FAR 19.14)": set aside for service-disabled veteran-owned small businesses
+    "Service-Disabled Veteran-Owned Small Business (SDVOSB) Sole Source (FAR 19.14)": sole source for a service-disabled veteran-owned small business
+    "8(a) Set-Aside (FAR 19.8)": set aside for the Small Business Administration's 8(a) program
+    "8(a) Sole Source (FAR 19.8)": sole source under the Small Business Administration's 8(a) program
+    "SBA Certified Women-Owned Small Business (WOSB) Program Set-Aside (FAR 19.15)": set aside for women-owned small businesses
+    "Economically Disadvantaged Women-Owned Small Business": set aside for economically disadvantaged women-owned small businesses
+    "Historically Underutilized Business (HUBZone) Set-Aside (FAR 19.13)": set aside for small businesses in historically underutilized business zones
+    "Local Area Set-Aside (FAR 26.2)": set aside for local firms
+    "Indian Small Business Economic Enterprise": set aside for Indian-owned small businesses
+    "Indian Economic Enterprise": set aside for Indian-owned businesses
+    "Buy Indian Set-Aside (specific to Department of Health and Human Services, Indian Health Services)": set aside for Indian-owned businesses (Indian Health Service)
+    "Veteran-Owned Small Business Set-Aside (specific to Department of Veterans Affairs)": set aside for veteran-owned small businesses
+  # abbreviations a pick's prose or the subject may use without spelling them out
+  abbreviations_ok: [II, III, IV, U.S., USA, IT, LLC, INC, NASA, FDA, VA, FBI, FAA, FEMA, NOAA, NIH, CDC, GSA, EPA, IRS, DOD, DoD,
+                     DHS, USDA, HHS, HUD, AI, GPS, MRI, LPTA, IDIQ, RFI, RFP, RFQ, F/A]
+  # kept in capitals (or as written here) when a name or an all-capitals title is put in title case
+  acronyms: [U.S., USA, US, IT, LLC, INC, NASA, FDA, VA, FBI, FAA, FEMA, NOAA, NIH, CDC, GSA, EPA, IRS, DOD, DoD, DHS,
+             USDA, HHS, HUD, DOE, DOT, DOJ, ICE, CBP, TSA, USCIS, FY, IDIQ, BPA, HVAC, AI, GPS, MRI, CT, UAS, F/A,
+             USACE, NAVFAC, NAVSUP, USPTO, VAMC, AFB, MATOC, SATOC, MACC, CMAR, NAWC, NAVAIR, NAVSEA, DISA, DARPA,
+             NGA, NNSA, SOCOM, USSOCOM, VHA, NPS, BLM, BOP, USCG, OCONUS, CONUS, ADA, OEM, IV&V]
+  # short words written in lower case inside a title-cased name or title
+  small_words: [a, an, and, as, at, but, by, for, from, in, into, of, on, or, per, the, to, via, with]
+  # three-letter-or-shorter words that are words, not abbreviations, in an all-capitals title
+  short_words: [new, oil, gas, air, sea, car, bus, bed, lab, man, use, one, two, set, kit, box, lot, non, sub, top,
+                way, day, law, art, ice, dam, map, aid, act, age, all, arm, bay, cap, cut, dry, end, eye, fee, fly,
+                fun, gun, hot, key, leg, low, mat, mix, net, off, old, pad, pay, pen, pet, pit, pot, rod, row, run,
+                saw, sun, tax, tea, toe, ton, toy, tub, van, vet, war, wet, zoo, dog, cat, fan, fix, ink, jet, mop,
+                pan, pin, pod, rig, rug, tag, tap, tie, tow, see, its, are, be, is, up, no, go, if, my, we, us]
+  # words a cut title or subject must not end on
+  dangling_words: [a, an, and, or, of, the, for, on, in, to, at, by, with, under, after, from, as, its, their, while,
+                   amid, up, into, via, per]
+  # list items in the email show the notice title cut at a word to about this many characters
+  title_max: 150

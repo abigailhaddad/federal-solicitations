@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from topic_mail import checks
 
-from solicitations import email
+from solicitations import email, words
 
 POST = sorted(p for p in Path("data/posts").glob("2026-*.json") if "replaced" not in p.name)[-1]
 
@@ -26,7 +26,8 @@ def test_default_is_a_draft_for_the_rfp_watch_topic(calls):
     week = json.loads(POST.read_text())["week_start"]
     assert calls == [calls[0]] and calls[0]["topic"] == "RFP Watch"
     assert calls[0]["mode"] == "draft" and calls[0]["edition"] == week
-    assert calls[0]["subject"].startswith("RFP Watch: week of") and len(calls[0]["subject"]) <= 250
+    assert calls[0]["subject"].startswith("RFP Watch: ") and "week of" not in calls[0]["subject"]
+    assert len(calls[0]["subject"]) <= 70
 
 
 def test_send_only_with_the_flag(calls):
@@ -43,7 +44,7 @@ def test_dry_run_and_preview(calls):
 
 def test_print_sends_nothing(calls, capsys):
     email.main([str(POST), "--print"])
-    assert calls == [] and "RFP Watch: week of" in capsys.readouterr().out
+    assert calls == [] and capsys.readouterr().out.startswith("RFP Watch: ")
 
 
 def test_held_fields_never_reach_the_email(calls):
@@ -69,7 +70,8 @@ def test_site_signup_subscribes_to_rfp_watch_only(tmp_path):
 
 def test_email_lists_follow_their_stated_rules():
     # 2026-11-27: the email lists only open, not-picked planned sole-source awards and the three largest values,
-    # and says how many it left out; the web page lists everything
+    # and says how many closed ones it left out (2026-11-30: one plain sentence; the picks need no line); the web
+    # page lists everything
     p = email.scrub_post(json.loads(Path("data/posts/2026-11-16.json").read_text()))
     listed, closed, picked = email.email_sole_source(p)
     allss = p["lists"]["sole_source_intent"]
@@ -77,8 +79,9 @@ def test_email_lists_follow_their_stated_rules():
     as_of = p["as_of"]
     assert all(not (n.get("response_deadline") or "")[:10] or n["response_deadline"][:10] >= as_of for n in listed)
     b = email.body(p)
-    assert "Not listed here: 2 whose response period has closed and 2 picked out above" in b
-    assert "## Largest stated values" in b and b.count("**$") + b.count("**approximately $") >= 3
+    assert "2 more planned sole-source awards, whose response periods have closed, are on [the web page](" in b
+    assert "Not listed here" not in b and "picked out above" not in b
+    assert "## Largest stated values" in b and b.count("**$") + b.count("**about $") >= 3
     assert "$950M" not in b                       # the 7th largest is on the web page only
     assert all(len(line) < 400 for line in b.splitlines() if line.startswith("- "))
 
@@ -155,10 +158,10 @@ def test_picks_are_top_item_then_one_heading_without_numbers():
         assert heads[1] == f"## {T['email_also_heading']}"
         assert heads.count(f"## {T['email_top_heading']}") == 1 and heads.count(f"## {T['email_also_heading']}") == 1
         picks = [line for line in lines if line.startswith("### ")]
-        assert picks == [f"### {email.md(x['headline'])}" for x in p["picks"]]
+        assert picks == [f"### {email.md(words.tidy(x['headline']))}" for x in p["picks"]]
         top = lines.index(f"## {T['email_top_heading']}")
         also = lines.index(f"## {T['email_also_heading']}")
-        assert lines[top + 2] == f"### {email.md(p['picks'][0]['headline'])}"
+        assert lines[top + 2] == f"### {email.md(words.tidy(p['picks'][0]['headline']))}"
         assert sum(1 for line in lines[top:also] if line.startswith("### ")) == 1
         for x in p["picks"]:
             assert b.count(x["notice"]["sam_link"]) == 1, x["notice"]["sam_link"]
@@ -180,19 +183,18 @@ def test_a_pick_among_the_largest_values_is_not_repeated():
     assert picked == 1 and len(listed) == 2 and big["notice_id"] not in {n["notice_id"] for n in listed}
     b = email.body(p)
     assert b.count(big["sam_link"]) == 1
-    assert "Not listed here: 1 picked out above." in b
+    assert "Not listed here" not in b and "picked out above" not in b   # 2026-11-30: no line for the picks
 
 
 def test_pick_line_is_agency_type_naics_set_aside_not_the_title():
     # 2026-11-29: under each pick's headline, agency · notice type · NAICS · set-aside (only the parts the notice has),
-    # in place of the notice's all-caps SAM title
+    # in place of the notice's all-caps SAM title. 2026-11-30: all in plain words, no codes
     n = {"title": "CNSP AND ATGPAC SURFACE FORCE TRAINING", "agency": "DEPT OF DEFENSE", "sub_tier": "DEPT OF THE NAVY",
          "office": "NAVSUP FLT LOG CTR  SAN DIEGO", "notice_type": "Sources Sought", "naics": "541330",
          "set_aside_sam": "Small Business Set Aside - Total"}
-    assert email.pick_meta(n) == ("DEPT OF THE NAVY · Sources Sought · NAICS 541330 · set-aside: Small Business Set "
-                                  "Aside - Total")
+    assert email.pick_meta(n) == "Navy · Sources sought · Engineering Services · small business set-aside"
     assert email.pick_meta({**n, "set_aside_sam": "No Set aside used", "naics": None, "sub_tier": None}) == \
-        "DEPT OF DEFENSE · Sources Sought"
+        "Defense Department · Sources sought"
     p = json.loads(POST.read_text())
     body = email.body(p)
     for x in p["picks"]:
