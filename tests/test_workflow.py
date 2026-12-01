@@ -55,6 +55,7 @@ def test_a_scheduled_dispatch_acts_as_the_scheduled_run():
     # scheduled: true, because GitHub's schedule fired hours late or not at all. It must publish, deploy, save the
     # post, send and notify exactly as the scheduled run does, even if publish were false.
     on = WF[True]
+    assert list(on) == ["workflow_dispatch"]   # no GitHub schedule: only the Worker's dispatch starts the run
     assert on["workflow_dispatch"]["inputs"]["scheduled"] == {
         "description": "Act as the scheduled run (used by the newsletter-cron Worker)", "type": "boolean", "default": False}
     gated = [s for s in STEPS if "inputs.publish" in s.get("if", "")]
