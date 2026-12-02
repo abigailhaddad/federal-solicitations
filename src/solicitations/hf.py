@@ -64,6 +64,40 @@ def strip_held(publish: Path) -> list[Path]:
     return changed
 
 
+def local_ids(f: Path) -> set[str]:
+    """The ids Hugging Face could list for this file's contents: its git blob sha1 (plain files) and its
+    sha256 (files kept in LFS)."""
+    import hashlib
+    data = f.read_bytes()
+    return {hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest(), hashlib.sha256(data).hexdigest()}
+
+
+def remote_ids(tree) -> dict[str, set[str]]:
+    """{path: ids} from HfApi.list_repo_tree: each file's blob id and, for LFS files, its sha256."""
+    out = {}
+    for t in tree:
+        lfs = getattr(t, "lfs", None)
+        sha = lfs.get("sha256") if isinstance(lfs, dict) else getattr(lfs, "sha256", None)
+        out[t.path] = {x for x in (getattr(t, "blob_id", None), sha) if x}
+    return out
+
+
+def to_upload(publish: Path, remote: dict[str, set[str]], every: bool = False, changed: list[Path] = ()) -> list[Path]:
+    """The data files to upload: new ones, and ones whose contents differ from the copy on Hugging Face.
+    remote maps each path in the repo to the ids it lists for it (blob id, LFS sha256).
+    Uploading only files missing from the repo (before 2026-12-01) meant a re-run of a published week rewrote the
+    card from the new tables but left the old tables up: run 46725419979 posted a card counting 560 solicitations
+    for the week of 2026-11-23 over a file with 316."""
+    out = []
+    for f in sorted((publish / "data").rglob("*")):
+        if f.suffix not in (".parquet", ".csv"):
+            continue
+        rel = f.relative_to(publish).as_posix()
+        if every or f in changed or rel not in remote or not (local_ids(f) & remote[rel]):
+            out.append(f)
+    return out
+
+
 def card_defs() -> dict:
     """DEFS for the fields published in at least one track."""
     out = {}
@@ -238,13 +272,13 @@ def main(argv=None) -> int:
         from huggingface_hub import CommitOperationAdd, CommitOperationDelete, HfApi
         api = HfApi()
         api.create_repo(HF_REPO_ID, repo_type="dataset", exist_ok=True)
-        have = set(hf_retry(api.list_repo_files, HF_REPO_ID, repo_type="dataset"))
+        tree = hf_retry(lambda: list(api.list_repo_tree(HF_REPO_ID, repo_type="dataset", recursive=True)))
+        remote = remote_ids(tree)
+        have = set(remote)
         ops = [CommitOperationAdd(path_in_repo="README.md", path_or_fileobj=str(a.publish / "README.md"))]
-        for f in sorted((a.publish / "data").rglob("*")):
-            if f.suffix in (".parquet", ".csv"):
-                rel = f.relative_to(a.publish).as_posix()
-                if rel not in have or a.all or f in changed:
-                    ops.append(CommitOperationAdd(path_in_repo=rel, path_or_fileobj=str(f)))
+        up = to_upload(a.publish, remote, a.all, changed)
+        ops += [CommitOperationAdd(path_in_repo=f.relative_to(a.publish).as_posix(), path_or_fileobj=str(f)) for f in up]
+        print(f"uploading {len(up)} data files: {', '.join(f.relative_to(a.publish).as_posix() for f in up) or 'none'}", file=sys.stderr)
         # the first week was published as single files (2026-11-12); they move under data/<track>/
         ops += [CommitOperationDelete(path_in_repo=p) for p in LEGACY if p in have]
         info = hf_retry(api.create_commit, HF_REPO_ID, repo_type="dataset", operations=ops,
