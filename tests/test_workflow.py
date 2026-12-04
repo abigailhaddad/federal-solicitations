@@ -7,7 +7,7 @@ import yaml
 WF = yaml.safe_load((Path(__file__).resolve().parent.parent / ".github/workflows/weekly.yml").read_text())
 STEPS = WF["jobs"]["week"]["steps"]
 TOPIC_MAIL = "abigailhaddad/topic-mail/.github/"
-PIN = "@403906cd2f21644cdf8ec2ed8371ce395027fd9c"
+PIN = "@368f74fb37ae2ca07fbb350b0a20e444f02659fb"
 
 
 def step(name):
