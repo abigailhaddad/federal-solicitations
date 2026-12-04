@@ -8,7 +8,7 @@ dependencies = [
     "federal-ja @ git+https://github.com/abigailhaddad/federal-ja-documents@18c7b08",
     "playwright>=1.65.1",
     # Sends one topic of the Federal Data Stories Buttondown list (tag-filtered, draft first, never twice)
-    "topic-mail @ git+https://github.com/abigailhaddad/topic-mail@403906cd2f21644cdf8ec2ed8371ce395027fd9c",
+    "topic-mail @ git+https://github.com/abigailhaddad/topic-mail@368f74fb37ae2ca07fbb350b0a20e444f02659fb",
 ]
 
 [dependency-groups]
