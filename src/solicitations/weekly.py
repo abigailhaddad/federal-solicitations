@@ -13,8 +13,11 @@ Default week: the last full Monday–Sunday week before today (UTC). Steps, each
   7. digest   the week's post; fails if its estimate or actual cost is over --post-max-usd
   8. hf       the dataset (this week's files and the card)
 Nothing is published with --no-publish. Each step's summary goes to work/weekly_<week>.json.
-A model call that fails after its retries (an extraction request with no answer, the opening, the subject), or a
-missing ANTHROPIC_API_KEY, is recorded in the post (model_calls). With --sending (the workflow passes it when the
+A model call that fails after its retries (the picks, opening or subject call), a missing ANTHROPIC_API_KEY, or
+more than half of the week's extraction requests left with no answer is recorded in the post (model_calls).
+One notice with no answer (a request that errored, text that wasn't fetched, no usable answer) does not hold the
+week: it is listed in the post's model_calls and the run's log, and the notice is left out of the tables (owner,
+2026-12-05; topic_mail.LLMCheck.item_failed). With --sending (the workflow passes it when the
 email would be sent), such a week is held whole (owner, 2026-12-06): this run exits 3 (HELD_EXIT) after the
 digest step, before the dataset upload, so the workflow's site, post and email steps are skipped; it then saves
 the email as a Buttondown draft only, and the failed run opens an issue. A rerun once the problem is fixed builds
@@ -202,15 +205,18 @@ def main(argv=None) -> int:
                                 "--profile", profile, "--text", str(text), "--out", str(answers),
                                 "--max-usd", str(a.max_usd)], log)
     # Notices the extraction gave no answer for (a batch request that errored or expired) drop out of the tables;
-    # digest.py records each as a failed model call in the post, and the email step then holds the send.
+    # digest.py records each as an item failure in the post: one doesn't hold the week, more than half do.
     from solicitations.run import unanswered
-    failures = [f for profile in ("solicitation", "sources_sought")
-                for f in unanswered(answers, (w / f"ids_{profile}.txt").read_text().split(), profile)]
+    ids_by_profile = {p: (w / f"ids_{p}.txt").read_text().split() for p in ("solicitation", "sources_sought")}
+    failures = [f for p, ids in ids_by_profile.items() for f in unanswered(answers, ids, p)]
+    n_asked = sum(len(ids) for ids in ids_by_profile.values())   # the denominator for "more than half failed"
     failures_file = w / "model_failures.json"
-    failures_file.write_text(json.dumps(failures, indent=1))
+    failures_file.write_text(json.dumps({"items": n_asked, "failures": failures}, indent=1))
     log["unanswered"] = len(failures)
+    log["extraction_asked"] = n_asked
     if failures:
-        print(f"{len(failures)} notice(s) have no extraction answer; the email will be held", file=sys.stderr)
+        print(f"{len(failures)} of {n_asked} notice(s) have no extraction answer (the week is held only if more "
+              f"than half do)", file=sys.stderr)
     checked = w / "checked.jsonl"
     step("check", ["solicitations.check", str(week_csv), str(answers), "--text", str(text), "--out", str(checked)], log)
 

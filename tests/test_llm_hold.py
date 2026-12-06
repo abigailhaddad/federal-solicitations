@@ -86,27 +86,95 @@ def test_a_turned_down_opening_or_subject_is_not_a_failure():
     assert not llm.problems and llm.calls == 1
 
 
-def test_an_errored_extraction_request_holds_even_a_quiet_week(tmp_path, monkeypatch, buttondown):
-    # run.py saves an errored batch request with answer null and exits 0; weekly.py lists it as unanswered
+def _unanswered(tmp_path, ids):
+    """run.py saves an errored batch request with answer null and exits 0; weekly.py lists what has no answer."""
     answers = tmp_path / "answers.jsonl"
     answers.write_text("\n".join(json.dumps(r) for r in [
         {"notice_id": "n1", "profile": "solicitation", "prompt_version": run.fields.PROFILES["solicitation"]["version"],
          "answer": {"x": 1}},
         {"notice_id": "n2", "profile": "solicitation", "answer": None, "error": "batch request expired"},
+        {"notice_id": "n4", "profile": "solicitation", "answer": None},   # came back with nothing usable
     ]) + "\n")
-    failures = run.unanswered(answers, ["n1", "n2", "n3"], "solicitation")
-    assert [(f["notice_id"], f["error"]) for f in failures] == [("n2", "batch request expired"),
-                                                               ("n3", "no answer (not sent)")]
-    (tmp_path / "failures.json").write_text(json.dumps(failures))
+    return run.unanswered(answers, ids, "solicitation")
+
+
+def test_unanswered_notices_are_item_failures_and_an_empty_answer_is_a_refusal(tmp_path):
+    failures = _unanswered(tmp_path, ["n1", "n2", "n3", "n4"])
+    assert [(f["notice_id"], f["kind"], f["error"]) for f in failures] == [
+        ("n2", "item_failed", "batch request expired"), ("n3", "item_failed", "no answer (not sent)"),
+        ("n4", "refused", "no usable answer")]
+
+
+def _digest_with_failures(tmp_path, monkeypatch, failures, items):
+    (tmp_path / "failures.json").write_text(json.dumps({"items": items, "failures": failures}))
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
     _digest(tmp_path, monkeypatch)
     # every call that is made works, and the model picks nothing: the post looks like a quiet week
     assert digest.main(["publish", "--max-usd", "2", "--model-failures", str(tmp_path / "failures.json")],
                        client=_client(1_000)) == 0
-    post = json.loads(_post(tmp_path).read_text())
-    assert post["picks"] == [] and post["model_calls"]["failed"] == 2
+    return json.loads(_post(tmp_path).read_text())
+
+
+def test_one_unanswered_notice_does_not_hold_the_send_and_is_logged(tmp_path, monkeypatch):
+    failures = _unanswered(tmp_path, ["n1", "n2", "n3", "n4"])[:1]   # n2 only
+    post = _digest_with_failures(tmp_path, monkeypatch, failures, items=40)
+    mc = post["model_calls"]
+    assert mc["problems"] == [] and mc["failed"] == 0 and mc["items"] == 40
+    assert [n.split(":")[0] for n in mc["notes"]] == ["extraction solicitation n2"]   # logged in the post
+    assert email.model_check(post).problems == []   # nothing for the email step to hold
+
+
+def test_a_refused_notice_is_logged_not_held(tmp_path, monkeypatch):
+    failures = [f for f in _unanswered(tmp_path, ["n1", "n2", "n4"]) if f["kind"] == "refused"]
+    post = _digest_with_failures(tmp_path, monkeypatch, failures, items=10)
+    assert post["model_calls"]["problems"] == [] and len(post["model_calls"]["notes"]) == 1
+
+
+def test_more_than_half_unanswered_holds_the_send_even_a_quiet_week(tmp_path, monkeypatch, buttondown):
+    failures = [{"notice_id": f"n{i}", "profile": "solicitation", "kind": "item_failed", "error": "expired"}
+                for i in range(3)]
+    post = _digest_with_failures(tmp_path, monkeypatch, failures, items=5)   # 3 of 5
+    assert post["picks"] == [] and post["model_calls"]["problems"] and post["model_calls"]["notes"] == []
     assert email.main([str(_post(tmp_path)), "--send"]) == HELD_EXIT
     assert [c["mode"] for c in buttondown] == ["draft"]
+
+
+def test_exactly_half_unanswered_does_not_hold(tmp_path, monkeypatch):
+    failures = [{"notice_id": f"n{i}", "profile": "solicitation", "kind": "item_failed", "error": "expired"}
+                for i in range(2)]
+    assert _digest_with_failures(tmp_path, monkeypatch, failures, items=4)["model_calls"]["problems"] == []
+
+
+def test_unanswered_notices_with_no_count_hold(tmp_path, monkeypatch):
+    """The earlier bare-list form carries no count, so the share can't be told: it holds."""
+    (tmp_path / "failures.json").write_text(json.dumps([{"notice_id": "n2", "profile": "solicitation", "error": "x"}]))
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    _digest(tmp_path, monkeypatch)
+    assert digest.main(["publish", "--max-usd", "2", "--model-failures", str(tmp_path / "failures.json")],
+                       client=_client(1_000)) == 0
+    assert json.loads(_post(tmp_path).read_text())["model_calls"]["problems"]
+
+
+def test_an_api_failure_still_holds_next_to_item_failures(tmp_path, monkeypatch, buttondown):
+    """One unanswered notice is logged; the failed opening call (an API failure) is what holds."""
+    (tmp_path / "failures.json").write_text(json.dumps({"items": 40, "failures": [
+        {"notice_id": "n2", "profile": "solicitation", "kind": "item_failed", "error": "expired"}]}))
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    _digest(tmp_path, monkeypatch)
+    assert digest.main(["publish", "--max-usd", "2", "--model-failures", str(tmp_path / "failures.json")],
+                       client=_failing(after=1)) == 0
+    mc = json.loads(_post(tmp_path).read_text())["model_calls"]
+    assert mc["failed"] == 1 and len(mc["problems"]) == 1 and "opening" in mc["problems"][0]
+    assert email.main([str(_post(tmp_path)), "--send"]) == HELD_EXIT
+
+
+def test_a_source_or_a_cap_recorded_in_a_post_holds_the_send():
+    """model_check carries every kind of problem a post recorded, not only failed calls."""
+    base = {"calls": 3, "failed": 0, "missing_key": False, "failures": [], "problems": []}
+    assert email.model_check({"model_calls": {**base, "sources_down": ["mirror: down"]}}).problems
+    assert email.model_check({"model_calls": {**base, "capped_items": ["verify x: cap"]}}).problems
+    assert email.model_check({"model_calls": {**base, "items": 4, "item_failures": ["a: x", "b: y"]}}).problems == []
+    assert email.model_check({"model_calls": {**base, "items": 4, "item_failures": ["a: x", "b: y", "c: z"]}}).problems
 
 
 def test_a_missing_key_holds(tmp_path, monkeypatch, buttondown):
@@ -165,8 +233,8 @@ def test_the_held_exit_fails_the_email_step():
 
 
 def test_weekly_passes_the_unanswered_notices_to_the_post(tmp_path, monkeypatch):
-    """weekly.py does not stop for an unanswered notice (the dataset and site still go out); it lists it for
-    digest.py, which records it in the post, so the email step holds the send."""
+    """weekly.py does not stop for an unanswered notice (the dataset and site still go out); it lists it, with the
+    count of notices asked, for digest.py, which records it in the post (it holds only past half of the notices)."""
     from solicitations import weekly
     seen = {}
 
@@ -189,8 +257,10 @@ def test_weekly_passes_the_unanswered_notices_to_the_post(tmp_path, monkeypatch)
     monkeypatch.setattr(weekly, "download", lambda url, dest: dest)
     monkeypatch.setattr(weekly.subprocess, "call", fake_call)
     assert weekly.main(["--week", "2026-11-16", "--work", str(tmp_path), "--skip-piee", "--no-publish"]) == 0
-    assert [(f["notice_id"], f["profile"]) for f in seen["failures"]] == [("n1", "solicitation")]
-    assert json.loads((tmp_path / "weekly_2026-11-16.json").read_text())["unanswered"] == 1
+    assert [(f["notice_id"], f["profile"]) for f in seen["failures"]["failures"]] == [("n1", "solicitation")]
+    assert seen["failures"]["items"] == 2   # the denominator: every notice asked of the extraction, both tracks
+    log = json.loads((tmp_path / "weekly_2026-11-16.json").read_text())
+    assert log["unanswered"] == 1 and log["extraction_asked"] == 2
 
 
 # --- a held week holds everything (owner, 2026-12-06): no dataset upload, site, post or email ----------------------
@@ -233,8 +303,8 @@ def test_a_sending_run_with_failed_calls_holds_the_whole_week(tmp_path, monkeypa
 
 
 @pytest.mark.parametrize("problems", [["no ANTHROPIC_API_KEY"],
-                                      ["2 model call(s) failed after retries: extraction solicitation n1: expired"]])
-def test_a_missing_key_or_an_unanswered_notice_holds_the_whole_week(tmp_path, monkeypatch, problems):
+                                      ["3 of 5 items failed, more than 50%: extraction solicitation n1: expired"]])
+def test_a_missing_key_or_most_notices_unanswered_holds_the_whole_week(tmp_path, monkeypatch, problems):
     rc, calls = _week_run(tmp_path, monkeypatch, problems, ["--sending"])
     assert rc == HELD_EXIT and "hf publish" not in calls
 

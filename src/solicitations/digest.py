@@ -19,9 +19,12 @@ What code does, and checks (a pick that fails is dropped and kept in the post fi
 A second call writes the short opening on what the week's notices are buying (opening.py), checked sentence by
 sentence against the notices it cites; it is left out if any check fails.
 
-Model calls that fail (the opening or subject call, an extraction request weekly.py lists as unanswered) or a
-missing ANTHROPIC_API_KEY are recorded in the post as `model_calls`; email.py then saves a draft and does not send
+Model calls that fail (the picks, opening or subject call) or a missing ANTHROPIC_API_KEY are recorded in the post
+as `model_calls`; email.py then saves a draft and does not send, and weekly.py --sending holds the whole week
 (topic_mail.LLMCheck). The post itself is still written, with the opening left out or the headline as the subject.
+Notices the extraction gave no answer for (weekly.py lists them as unanswered) are item failures: one doesn't hold
+anything and is listed in model_calls ("item_failures"); more than half of the week's notices do hold it. A request
+that came back with no usable answer is recorded as a refusal, the same way (2026-12-05 rule).
 
 Fields held from publishing (fields.HELD) are taken out of the tables when they are read here, so the model
 never sees them, and `scrub_post` takes them out of any post (site.py and email.py read posts through it).
@@ -403,12 +406,17 @@ def main(argv=None, client=None) -> int:
                     help="JSON list of notices the extraction gave no answer for (weekly.py, run.unanswered)")
     a = ap.parse_args(argv)
     # Every model call this post rests on, recorded in the post (model_calls) so email.py can hold the send when
-    # any failed (topic_mail.LLMCheck, the owner's rule of 2026-12-06): the extraction's unanswered notices, a
-    # missing ANTHROPIC_API_KEY, and the opening and subject calls below. A sentence or subject turned down by
-    # this repo's own checks is not a failure.
+    # any failed (topic_mail.LLMCheck, the owner's rule of 2026-12-05): a missing ANTHROPIC_API_KEY and the opening
+    # and subject calls below hold; the extraction's unanswered notices are item failures (they hold only past half
+    # of the notices asked). A sentence or subject turned down by this repo's own checks is not a failure.
     llm = LLMCheck()
-    for f in json.loads(a.model_failures.read_text()) if a.model_failures else []:   # named and missing: an error
-        llm.failed(f"extraction {f.get('profile')} {f.get('notice_id')}", f.get("error"))
+    failures_in = json.loads(a.model_failures.read_text()) if a.model_failures else {"items": 0, "failures": []}
+    if isinstance(failures_in, list):   # the earlier form, a bare list with no count: the share can't be told
+        failures_in = {"items": 0, "failures": failures_in}
+    llm.items(int(failures_in.get("items") or 0))   # the notices the extraction was asked to read, both tracks
+    for f in failures_in["failures"]:   # named and missing: an error
+        what = f"extraction {f.get('profile')} {f.get('notice_id')}"
+        (llm.refused if f.get("kind") == "refused" else llm.item_failed)(what, f.get("error"))
     today = a.today or dt.datetime.now(dt.timezone.utc).date().isoformat()
     sol, ss = load(a.publish, a.week)
     week_start = sol[0]["week_start"]
@@ -445,7 +453,10 @@ def main(argv=None, client=None) -> int:
     # The email subject: a third, cheap call for the top pick, checked in code (subject.py); never raises.
     from . import subject
     post["subject"] = subject.write(post, client, llm=llm)
-    post["model_calls"] = {**llm.summary(), "problems": llm.problems}
+    post["model_calls"] = {**llm.summary(), "notes": llm.notes, "problems": llm.problems}
+    if llm.notes:
+        print(f"{len(llm.notes)} item(s) failed upstream, under the share that holds a week: " + " | ".join(llm.notes[:5]),
+              file=sys.stderr)
     if llm.problems:
         print("model calls failed; the email will be held: " + " | ".join(llm.problems), file=sys.stderr)
     print(json.dumps({"subject": post["subject"]}, indent=1, ensure_ascii=False), file=sys.stderr)

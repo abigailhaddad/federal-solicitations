@@ -150,7 +150,8 @@ def body(p: dict) -> str:
 def model_check(p: dict) -> LLMCheck:
     """The post's model calls as a topic_mail.LLMCheck, for send(..., llm=...). This step makes no model call, so
     no key is needed here; what holds the send is what digest.py recorded in the post (model_calls). A post with
-    no record (built before 2026-12-06, or by hand) holds too: nothing says its calls worked."""
+    no record (built before 2026-12-06, or by hand) holds too: nothing says its calls worked. Item failures come
+    back with the notice count they were recorded against, so more than half still holds and fewer don't."""
     llm = LLMCheck(env=None)
     rec = p.get("model_calls")
     if not isinstance(rec, dict):
@@ -158,9 +159,16 @@ def model_check(p: dict) -> LLMCheck:
         return llm
     if rec.get("missing_key"):
         llm.failed("post", "no ANTHROPIC_API_KEY when the post was built")
+    split = lambda f: (lambda t: (t[0], t[2] or None))(str(f).partition(": "))   # noqa: E731 - "what: why"
     for f in rec.get("failures") or []:
-        what, _, why = str(f).partition(": ")
-        llm.failed(what, why or None)
+        llm.failed(*split(f))
+    for f in rec.get("capped_items") or []:
+        llm.capped(*split(f))
+    for f in rec.get("sources_down") or []:
+        llm.source_down(*split(f))
+    llm.items(int(rec.get("items") or 0))
+    for f in rec.get("item_failures") or []:
+        llm.item_failed(*split(f))
     llm.ok(max(0, int(rec.get("calls") or 0) - len(rec.get("failures") or [])))
     return llm
 
