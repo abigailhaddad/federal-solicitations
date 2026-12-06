@@ -427,7 +427,7 @@ dev = [
 requires-dist = [
     { name = "federal-ja", git = "https://github.com/abigailhaddad/federal-ja-documents?rev=18c7b08" },
     { name = "playwright", specifier = ">=1.65.1" },
-    { name = "topic-mail", git = "https://github.com/abigailhaddad/topic-mail?rev=2ad6892030868f5195101b9b3d39ff373fc0c4ab" },
+    { name = "topic-mail", git = "https://github.com/abigailhaddad/topic-mail?rev=afb669023da7264360579969c7f1ed7086425790" },
 ]
 
 [package.metadata.requires-dev]
@@ -1346,8 +1346,8 @@ wheels = [
 
 [[package]]
 name = "topic-mail"
-version = "0.4.0"
-source = { git = "https://github.com/abigailhaddad/topic-mail?rev=2ad6892030868f5195101b9b3d39ff373fc0c4ab#2ad6892030868f5195101b9b3d39ff373fc0c4ab" }
+version = "0.5.0"
+source = { git = "https://github.com/abigailhaddad/topic-mail?rev=afb669023da7264360579969c7f1ed7086425790#afb669023da7264360579969c7f1ed7086425790" }
 dependencies = [
     { name = "pyyaml" },
     { name = "requests" },
