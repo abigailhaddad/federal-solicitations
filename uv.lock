@@ -393,7 +393,7 @@ wheels = [
 [[package]]
 name = "federal-ja"
 version = "0.1.0"
-source = { git = "https://github.com/abigailhaddad/federal-ja-documents?rev=18c7b08#18c7b0866a622be1fe5d050a22bb1c67e6d6aff9" }
+source = { git = "https://github.com/abigailhaddad/federal-ja-documents?rev=4cdfccc#4cdfcccf1e7f68294d7804f52a2671c1e52ec648" }
 dependencies = [
     { name = "anthropic" },
     { name = "cryptography" },
@@ -406,6 +406,7 @@ dependencies = [
     { name = "python-docx" },
     { name = "pyyaml" },
     { name = "requests" },
+    { name = "topic-mail" },
 ]
 
 [[package]]
@@ -425,7 +426,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "federal-ja", git = "https://github.com/abigailhaddad/federal-ja-documents?rev=18c7b08" },
+    { name = "federal-ja", git = "https://github.com/abigailhaddad/federal-ja-documents?rev=4cdfccc" },
     { name = "playwright", specifier = ">=1.65.1" },
     { name = "topic-mail", git = "https://github.com/abigailhaddad/topic-mail?rev=8d24c394a3452ce4b65a9f5e5da492d1d0c4ae3e" },
 ]
