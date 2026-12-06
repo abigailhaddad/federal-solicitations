@@ -9,8 +9,9 @@ without the prefix. Code takes the first one that
 * has only numbers and dollar figures the pick or its notice states (a dollar figure is shown in the house
   rounding, words.round_money: "$7.5 billion" for "$7,500,000,000", "$316 million" for "$315,700,000"), and
 * has only names (capitalised words after the first) that are in the pick or its notice.
-If none passes, or the call fails, the subject is the top pick's headline cut at a word. A week with no picks has
-the name alone. The result is kept in the post file (``subject``), so the email makes no model call.
+If none passes, or the call fails, the subject is the top pick's headline cut at a word. A failed call (not a
+turned-down option) is also recorded in the post's model_calls, and the email is then held, not sent (2026-12-06).
+A week with no picks has the name alone. The result is kept in the post file (``subject``), so the email makes no model call.
 """
 from __future__ import annotations
 
@@ -150,9 +151,9 @@ def subject(post: dict) -> str:
 
 
 def call_model(pick: dict, client=None) -> tuple[list[str], dict]:
-    import anthropic
-    c = client or anthropic.Anthropic(default_headers={"anthropic-workspace-id": os.environ["ANTHROPIC_WORKSPACE_ID"]}
-                                      if os.environ.get("ANTHROPIC_WORKSPACE_ID") else None)
+    from topic_mail import anthropic_client
+    c = client or anthropic_client(default_headers={"anthropic-workspace-id": os.environ["ANTHROPIC_WORKSPACE_ID"]}
+                                    if os.environ.get("ANTHROPIC_WORKSPACE_ID") else None)
     prompt = _CFG["prompt"].replace("<<MAX>>", str(room())).replace("<<PREFIX>>", prefix().strip())
     r = c.messages.create(model=MODEL, max_tokens=_CFG["max_tokens"],
                           output_config={"effort": _CFG["effort"], "format": {"type": "json_schema", "schema": SCHEMA}},
@@ -166,16 +167,22 @@ def call_model(pick: dict, client=None) -> tuple[list[str], dict]:
     return [str(o) for o in options], usage
 
 
-def write(post: dict, client=None) -> dict:
-    """{"text", "source": model|fallback|none, "options", "turned_down", "problems", "usage"}. Never raises."""
+def write(post: dict, client=None, llm=None) -> dict:
+    """{"text", "source": model|fallback|none, "options", "turned_down", "problems", "usage"}. Never raises. A failed
+    call falls back to the headline and is recorded in llm (topic_mail.LLMCheck), which holds the email's send;
+    options this module's checks turn down are not a failed call."""
     picks = post.get("picks") or []
     if not picks:
         return {"text": None, "source": "none", "options": [], "turned_down": [], "problems": [], "usage": {}}
     try:
         options, usage = call_model(picks[0], client)
-    except Exception as exc:  # noqa: BLE001 - any failure means the headline fallback
+    except Exception as exc:  # noqa: BLE001 - recorded in llm (holds the send); the headline stands in for drafts
+        if llm is not None:
+            llm.failed("subject", exc)
         return {"text": fallback(picks[0]), "source": "fallback", "options": [], "turned_down": [],
                 "problems": [f"{type(exc).__name__}: {exc}"], "usage": {}}
+    if llm is not None:
+        llm.ok()
     text, turned_down = choose(options, picks[0], room())
     return {"text": text or fallback(picks[0]), "source": "model" if text else "fallback", "options": options,
             "turned_down": turned_down, "problems": [], "usage": usage}

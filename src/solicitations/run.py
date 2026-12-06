@@ -5,6 +5,8 @@
 Spending limit, --max-usd: exits 1 without sending if the estimated cost (prompt length, and output like the J&A
 runs) is over it, and exits 1 after the batch if the batch's actual cost is over it (the answers are saved first).
 Either way weekly.py stops the run there, so nothing is published or emailed for the week.
+A request in the batch that errors or gives no usable answer is saved with "answer": null and its error; the run
+still exits 0, and weekly.py lists those notices (unanswered) so the post records them (one doesn't hold the week; more than half do).
 Notices already in --out with this prompt version are skipped. The batch id is printed when created;
 if the run dies after that, --resume-batch ID fetches the answers without sending anything again.
 """
@@ -31,6 +33,41 @@ def fit(doc, instr, profile):
     return p, {**f, "tokens": None}
 
 
+def accepted(r: dict, profile: str) -> bool:
+    """An answer that counts for this profile: the current prompt version, or an earlier version whose input was
+    not cut (the excerpt change can't affect it). check.py reads answers the same way."""
+    if r.get("answer") is None:
+        return False
+    version = fields.PROFILES[profile]["version"]
+    return r.get("prompt_version") == version or (
+        r.get("prompt_version") in fields.PROFILES[profile].get("accept_uncut", [])
+        and not (r.get("input") or {}).get("cut"))
+
+
+def unanswered(answers: Path, ids: list[str], profile: str) -> list[dict]:
+    """The notices in ids with no accepted answer in answers: the batch request errored, expired or gave no usable
+    answer, or the notice was never sent (no fetched text). Each one is missing from the week's tables, so
+    digest.py records it in the post (topic_mail.LLMCheck): kind "refused" for a request that came back with no
+    usable answer and no error, else "item_failed" (a request that errored or expired, or text that wasn't
+    fetched). One such notice does not hold the week; more than half of the week's notices do (2026-12-05 rule)."""
+    errors, ok, empty = {}, set(), set()
+    if Path(answers).exists():
+        for line in Path(answers).read_text().splitlines():
+            r = json.loads(line)
+            if r.get("profile") not in (None, profile):
+                continue
+            if accepted(r, profile):
+                ok.add(r["notice_id"])
+            elif r.get("error"):
+                errors[r["notice_id"]] = r["error"]
+            elif r.get("answer") is None:
+                empty.add(r["notice_id"])
+    return [{"notice_id": nid, "profile": profile,
+             "kind": "refused" if nid in empty and nid not in errors else "item_failed",
+             "error": errors.get(nid, "no usable answer" if nid in empty else "no answer (not sent)")}
+            for nid in ids if nid not in ok]
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("week_csv")
@@ -49,12 +86,7 @@ def main(argv=None):
     if out.exists():
         for line in out.read_text().splitlines():
             r = json.loads(line)
-            if r.get("answer") is None:
-                continue
-            # an earlier version's answer stands when its input was not cut (the excerpt change can't affect it)
-            if r.get("prompt_version") == version or (
-                    r.get("prompt_version") in fields.PROFILES[a.profile].get("accept_uncut", [])
-                    and not (r.get("input") or {}).get("cut")):
+            if accepted(r, a.profile):
                 done.add(r["notice_id"])
     rows = {r["notice_id"]: r for r in prepare.rows(a.week_csv)}
     text = Path(a.text)

@@ -7,7 +7,7 @@ import yaml
 WF = yaml.safe_load((Path(__file__).resolve().parent.parent / ".github/workflows/weekly.yml").read_text())
 STEPS = WF["jobs"]["week"]["steps"]
 TOPIC_MAIL = "abigailhaddad/topic-mail/.github/"
-PIN = "@368f74fb37ae2ca07fbb350b0a20e444f02659fb"
+PIN = "@8d24c394a3452ce4b65a9f5e5da492d1d0c4ae3e"
 
 
 def step(name):
@@ -46,7 +46,8 @@ def test_failed_or_cancelled_publishing_run_opens_an_issue_from_a_separate_job()
     assert w["result"] == "${{ needs.week.result }}" and w["title"] == "Weekly run failed"
     assert w["test"] == "${{ !inputs.publish && !inputs.scheduled }}"   # not --no-publish test dispatches
     assert w["body_suffix"].startswith(". The run's log and check samples are attached as weekly-${{ github.run_id }}.")
-    assert not any("if" in s and "failure()" in s["if"] for s in STEPS)
+    # the one failure() step saves a held week's email as a draft; it is not how a failure is reported
+    assert [s["name"] for s in STEPS if "failure()" in s.get("if", "")] == ["Save a held week's email as a draft"]
     assert WF["permissions"] == {"contents": "write", "issues": "write"}
 
 
@@ -67,3 +68,9 @@ def test_a_scheduled_dispatch_acts_as_the_scheduled_run():
     assert '[ "${{ inputs.scheduled }}" != "true" ]; then ARGS+=(--no-publish)' in run
     assert step("Send the email")["with"]["scheduled"] == "${{ inputs.scheduled }}"
     assert WF["jobs"]["notify"]["with"]["scheduled"] == "${{ inputs.scheduled == true }}"
+
+
+def test_scheduled_run_skips_a_week_already_published():
+    # an automatic second run of the scheduled workflow must not re-extract and overwrite a published week
+    run = step("Run the week")["run"]
+    assert 'inputs.scheduled }}" = "true" ]; then ARGS+=(--skip-if-published)' in run

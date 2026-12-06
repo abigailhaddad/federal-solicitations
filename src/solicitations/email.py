@@ -6,6 +6,10 @@ The list carries several topics as subscriber-editable tags; topic_mail sends on
 "RFP Watch". It always saves a draft first and checks it, and it never sends the same week twice
 (metadata topic + edition), so a rerun is safe. Without --send nothing goes out; the weekly workflow
 passes --send only when the repository variable RFP_EMAIL_SEND is "true".
+
+With --send, a post whose model calls did not all work (its model_calls, written by digest.py: an extraction
+request with no answer, a failed opening or subject call, no ANTHROPIC_API_KEY), or a post with no such record, is
+not sent: topic_mail saves the draft, and this exits 3 (HELD_EXIT), which fails the run (owner's rule, 2026-12-06).
 """
 from __future__ import annotations
 
@@ -14,7 +18,7 @@ import json
 import sys
 from pathlib import Path
 
-from topic_mail import footer, send
+from topic_mail import HELD_EXIT, HeldSend, LLMCheck, footer, send
 
 from . import words
 from .digest import scrub_post
@@ -24,7 +28,8 @@ from .site import PROJECT_URL, SITE_URL, TITLE, T, date_label, week_label
 
 TOPIC = TITLE   # the Buttondown tag: text.name in prompts.yaml
 # The email's last line (2026-11-28): topic_mail's footer, linking this site's about page. Always "Written with
-# Claude.": Claude reads every notice's values and writes the opening and picks.
+# Claude.": Claude reads every notice's values and writes the picks (and the opening, when it passes its checks);
+# an email whose model calls failed is held, never sent (model_check).
 HOW_LINE = footer(f"{SITE_URL}/about", PROJECT_URL, claude=True)
 
 
@@ -142,6 +147,32 @@ def body(p: dict) -> str:
     return "\n".join(out)
 
 
+def model_check(p: dict) -> LLMCheck:
+    """The post's model calls as a topic_mail.LLMCheck, for send(..., llm=...). This step makes no model call, so
+    no key is needed here; what holds the send is what digest.py recorded in the post (model_calls). A post with
+    no record (built before 2026-12-06, or by hand) holds too: nothing says its calls worked. Item failures come
+    back with the notice count they were recorded against, so more than half still holds and fewer don't."""
+    llm = LLMCheck(env=None)
+    rec = p.get("model_calls")
+    if not isinstance(rec, dict):
+        llm.failed("post", "no record of the post's model calls (model_calls)")
+        return llm
+    if rec.get("missing_key"):
+        llm.failed("post", "no ANTHROPIC_API_KEY when the post was built")
+    split = lambda f: (lambda t: (t[0], t[2] or None))(str(f).partition(": "))   # noqa: E731 - "what: why"
+    for f in rec.get("failures") or []:
+        llm.failed(*split(f))
+    for f in rec.get("capped_items") or []:
+        llm.capped(*split(f))
+    for f in rec.get("sources_down") or []:
+        llm.source_down(*split(f))
+    llm.items(int(rec.get("items") or 0))
+    for f in rec.get("item_failures") or []:
+        llm.item_failed(*split(f))
+    llm.ok(max(0, int(rec.get("calls") or 0) - len(rec.get("failures") or [])))
+    return llm
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="solicitations.email")
     ap.add_argument("post", type=Path)
@@ -158,7 +189,12 @@ def main(argv=None) -> int:
         print(subj + "\n\n" + text)
         return 0
     mode = "dry-run" if a.dry_run else ("send" if a.send else "draft")
-    r = send(TOPIC, subj[:250], text, edition=p["week_start"], mode=mode, preview_to=a.preview_to or None)
+    try:
+        r = send(TOPIC, subj[:250], text, edition=p["week_start"], mode=mode, preview_to=a.preview_to or None,
+                 llm=model_check(p))
+    except HeldSend as e:
+        print(f"held, not sent (draft saved): {e}", file=sys.stderr)
+        return HELD_EXIT
     print(json.dumps({k: r.get(k) for k in ("action", "id", "status", "url")}))
     return 0
 

@@ -2,7 +2,8 @@
 
 Pattern copied from tracker-weekly's opening.py: code builds the facts, Claude writes the prose from them and
 nothing else, and code checks every sentence before it is used. If any check fails the opening is dropped and the
-post and email go without it.
+post and email go without it. If the call itself fails, the post goes without it and the email is held, not sent
+(digest.py records the failure in the post's model_calls; 2026-12-06).
 
 The facts (all from the week's published tables, without fields held from publishing):
 * the notices picked out below the opening, with the headline the post gives them;
@@ -186,9 +187,9 @@ PROMPT = _CFG["prompt"]
 
 
 def call_model(ftext: str, client=None) -> tuple[list[dict], dict]:
-    import anthropic
-    c = client or anthropic.Anthropic(default_headers={"anthropic-workspace-id": os.environ["ANTHROPIC_WORKSPACE_ID"]}
-                                      if os.environ.get("ANTHROPIC_WORKSPACE_ID") else None)
+    from topic_mail import anthropic_client
+    c = client or anthropic_client(default_headers={"anthropic-workspace-id": os.environ["ANTHROPIC_WORKSPACE_ID"]}
+                                    if os.environ.get("ANTHROPIC_WORKSPACE_ID") else None)
     r = c.messages.create(model=MODEL, max_tokens=4000,
                           output_config={"format": {"type": "json_schema", "schema": SCHEMA}},
                           messages=[{"role": "user", "content": PROMPT.format(facts=ftext, voice=VOICE)}])
@@ -357,16 +358,21 @@ def problems(sentences: list[dict], f: dict, index: dict) -> list[str]:
     return out
 
 
-def write(post: dict, sol: list[dict], ss: list[dict], client=None) -> dict:
-    """{"status": kept|dropped|error|skipped, "text", "sources", "problems", "usage"}. Never raises: any failure
-    means the post and email go without an opening."""
+def write(post: dict, sol: list[dict], ss: list[dict], client=None, llm=None) -> dict:
+    """{"status": kept|dropped|error|skipped, "text", "sources", "problems", "usage"}. Never raises: a failed call
+    leaves the opening out of the post, and is recorded in llm (topic_mail.LLMCheck), which holds the email's send.
+    An opening this module's checks turn down ("dropped") is not a failed call."""
     f, index = facts(post, sol, ss)
     if not index:
         return {"status": "skipped", "text": None, "sources": [], "problems": ["no notices"], "usage": {}}
     try:
         sentences, usage = call_model(facts_text(f), client)
-    except Exception as exc:  # noqa: BLE001 - any failure means no opening
+    except Exception as exc:  # noqa: BLE001 - recorded in llm (holds the send); the post goes without an opening
+        if llm is not None:
+            llm.failed("opening", exc)
         return {"status": "error", "text": None, "sources": [], "problems": [f"{type(exc).__name__}: {exc}"], "usage": {}}
+    if llm is not None:
+        llm.ok()
     p = problems(sentences, f, index)
     text = " ".join(" ".join(str(s.get("text") or "").split()) for s in sentences)
     sources = []
