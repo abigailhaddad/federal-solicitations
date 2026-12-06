@@ -322,9 +322,9 @@ def summarize(sol: list[dict], ss: list[dict]) -> dict:
 
 
 def call_model(prompt: str, client=None) -> tuple[list[dict], dict]:
-    import anthropic
-    c = client or anthropic.Anthropic(default_headers={"anthropic-workspace-id": os.environ["ANTHROPIC_WORKSPACE_ID"]}
-                                      if os.environ.get("ANTHROPIC_WORKSPACE_ID") else None)
+    from topic_mail import anthropic_client
+    c = client or anthropic_client(default_headers={"anthropic-workspace-id": os.environ["ANTHROPIC_WORKSPACE_ID"]}
+                                    if os.environ.get("ANTHROPIC_WORKSPACE_ID") else None)
     r = c.messages.create(model=MODEL, max_tokens=8000, output_config={"format": {"type": "json_schema", "schema": SCHEMA}},
                           messages=[{"role": "user", "content": prompt}])
     if r.stop_reason != "end_turn":
@@ -453,7 +453,9 @@ def main(argv=None, client=None) -> int:
     # The email subject: a third, cheap call for the top pick, checked in code (subject.py); never raises.
     from . import subject
     post["subject"] = subject.write(post, client, llm=llm)
-    post["model_calls"] = {**llm.summary(), "notes": llm.notes, "problems": llm.problems}
+    from topic_mail import retry_waited
+    post["model_calls"] = {**llm.summary(), "notes": llm.notes, "problems": llm.problems,
+                           "retry_waited_s": round(retry_waited(), 1)}   # seconds spent waiting to retry the calls above
     if llm.notes:
         print(f"{len(llm.notes)} item(s) failed upstream, under the share that holds a week: " + " | ".join(llm.notes[:5]),
               file=sys.stderr)

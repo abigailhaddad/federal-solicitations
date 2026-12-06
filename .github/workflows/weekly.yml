@@ -72,6 +72,10 @@ jobs:
           # model calls failed is held whole, exit 3, before the dataset upload, and the site, post and email steps
           # below are skipped. weekly.py ignores --sending on a --no-publish run.
           if [ "${{ vars.RFP_EMAIL_SEND }}" = "true" ]; then ARGS+=(--sending); fi
+          # A scheduled run (the cron Worker's dispatch, and its automatic second try hours later) leaves a week whose
+          # post is already saved alone: no extraction, no dataset upload; the steps below then rebuild the same site
+          # and the email step skips an edition already sent. A manual dispatch without scheduled still re-runs a week.
+          if [ "${{ inputs.scheduled }}" = "true" ]; then ARGS+=(--skip-if-published); fi
           uv run python -m solicitations.weekly "${ARGS[@]}"
 
       - name: Keep the run's log and check samples
@@ -145,7 +149,7 @@ jobs:
       # a checked draft (no arguments). This workflow has no example or mode input.
       - name: Send the email
         if: github.event_name == 'schedule' || inputs.scheduled || inputs.publish
-        uses: abigailhaddad/topic-mail/.github/actions/send-mode@d4556fd10caed3981a26777a7c57f3b7b53f206c
+        uses: abigailhaddad/topic-mail/.github/actions/send-mode@8d24c394a3452ce4b65a9f5e5da492d1d0c4ae3e
         with:
           run: |
             # A missing key fails the run (it used to skip this step silently, so a week could go unsent unnoticed).
@@ -166,7 +170,7 @@ jobs:
   notify:
     needs: week
     if: always()
-    uses: abigailhaddad/topic-mail/.github/workflows/notify.yml@d4556fd10caed3981a26777a7c57f3b7b53f206c
+    uses: abigailhaddad/topic-mail/.github/workflows/notify.yml@8d24c394a3452ce4b65a9f5e5da492d1d0c4ae3e
     permissions:
       issues: write
     with:

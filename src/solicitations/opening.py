@@ -187,9 +187,9 @@ PROMPT = _CFG["prompt"]
 
 
 def call_model(ftext: str, client=None) -> tuple[list[dict], dict]:
-    import anthropic
-    c = client or anthropic.Anthropic(default_headers={"anthropic-workspace-id": os.environ["ANTHROPIC_WORKSPACE_ID"]}
-                                      if os.environ.get("ANTHROPIC_WORKSPACE_ID") else None)
+    from topic_mail import anthropic_client
+    c = client or anthropic_client(default_headers={"anthropic-workspace-id": os.environ["ANTHROPIC_WORKSPACE_ID"]}
+                                    if os.environ.get("ANTHROPIC_WORKSPACE_ID") else None)
     r = c.messages.create(model=MODEL, max_tokens=4000,
                           output_config={"format": {"type": "json_schema", "schema": SCHEMA}},
                           messages=[{"role": "user", "content": PROMPT.format(facts=ftext, voice=VOICE)}])

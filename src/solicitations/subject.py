@@ -151,9 +151,9 @@ def subject(post: dict) -> str:
 
 
 def call_model(pick: dict, client=None) -> tuple[list[str], dict]:
-    import anthropic
-    c = client or anthropic.Anthropic(default_headers={"anthropic-workspace-id": os.environ["ANTHROPIC_WORKSPACE_ID"]}
-                                      if os.environ.get("ANTHROPIC_WORKSPACE_ID") else None)
+    from topic_mail import anthropic_client
+    c = client or anthropic_client(default_headers={"anthropic-workspace-id": os.environ["ANTHROPIC_WORKSPACE_ID"]}
+                                    if os.environ.get("ANTHROPIC_WORKSPACE_ID") else None)
     prompt = _CFG["prompt"].replace("<<MAX>>", str(room())).replace("<<PREFIX>>", prefix().strip())
     r = c.messages.create(model=MODEL, max_tokens=_CFG["max_tokens"],
                           output_config={"effort": _CFG["effort"], "format": {"type": "json_schema", "schema": SCHEMA}},

@@ -7,7 +7,7 @@ import yaml
 WF = yaml.safe_load((Path(__file__).resolve().parent.parent / ".github/workflows/weekly.yml").read_text())
 STEPS = WF["jobs"]["week"]["steps"]
 TOPIC_MAIL = "abigailhaddad/topic-mail/.github/"
-PIN = "@d4556fd10caed3981a26777a7c57f3b7b53f206c"
+PIN = "@8d24c394a3452ce4b65a9f5e5da492d1d0c4ae3e"
 
 
 def step(name):
@@ -68,3 +68,9 @@ def test_a_scheduled_dispatch_acts_as_the_scheduled_run():
     assert '[ "${{ inputs.scheduled }}" != "true" ]; then ARGS+=(--no-publish)' in run
     assert step("Send the email")["with"]["scheduled"] == "${{ inputs.scheduled }}"
     assert WF["jobs"]["notify"]["with"]["scheduled"] == "${{ inputs.scheduled == true }}"
+
+
+def test_scheduled_run_skips_a_week_already_published():
+    # an automatic second run of the scheduled workflow must not re-extract and overwrite a published week
+    run = step("Run the week")["run"]
+    assert 'inputs.scheduled }}" = "true" ]; then ARGS+=(--skip-if-published)' in run

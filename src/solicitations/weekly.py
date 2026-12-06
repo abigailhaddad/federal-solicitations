@@ -165,6 +165,10 @@ def main(argv=None) -> int:
                     help="the email will be sent (RFP_EMAIL_SEND): a post whose model calls failed holds the whole "
                          "week (no dataset upload; exit 3, so the workflow builds, deploys and saves nothing)")
     ap.add_argument("--skip-piee", action="store_true")
+    ap.add_argument("--skip-if-published", action="store_true",
+                    help="exit 0 before any download or model call when the week's post is already saved and was not "
+                         "held (the workflow passes it on scheduled runs, so an automatic second run does not re-extract "
+                         "the week and overwrite the dataset files already published and emailed)")
     ap.add_argument("--piee-minutes", type=float, default=150, help="time budget for PIEE (about 105 s a notice)")
     a = ap.parse_args(argv)
     week = a.week or last_week(dt.datetime.now(dt.timezone.utc).date())
@@ -175,6 +179,16 @@ def main(argv=None) -> int:
     w = a.work / week
     (w / "csv").mkdir(parents=True, exist_ok=True)
     log: dict = {"week": week, "started": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")}
+    if a.skip_if_published and not a.no_publish:
+        from solicitations import digest
+        post = digest.POSTS / f"{week}.json"
+        if post.exists() and not digest.held_post(post):
+            # data/posts/<week>.json is committed only after the dataset upload, site deploy and a good post, so the
+            # week is published. The workflow's later steps still run: they rebuild the same site, commit nothing,
+            # and the email step skips an edition already sent (or sends one an earlier run never got to).
+            print(f"{post} is already saved and was not held: the week is published; no download, extraction "
+                  "or upload", flush=True)
+            return 0
     held_file = a.work / "held.json"
     held_file.unlink(missing_ok=True)   # left by an earlier held run of this work folder
 
