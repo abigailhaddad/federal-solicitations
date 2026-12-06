@@ -13,6 +13,10 @@ Default week: the last full Monday–Sunday week before today (UTC). Steps, each
   7. digest   the week's post; fails if its estimate or actual cost is over --post-max-usd
   8. hf       the dataset (this week's files and the card)
 Nothing is published with --no-publish. Each step's summary goes to work/weekly_<week>.json.
+A model call that fails after its retries (an extraction request with no answer, the opening, the subject), or a
+missing ANTHROPIC_API_KEY, does not stop this run: the post records it (model_calls), the dataset, site and post
+still go out, and the workflow's email step saves a draft and exits 3 instead of sending (topic_mail.LLMCheck),
+which fails the run and opens an issue. A failed picks call stops the run here, with no post.
 A SAM.gov archive that cannot be downloaded fails the run (except the new fiscal year's file in October, before
 SAM.gov writes it; see download_archives). A step over its spending limit exits nonzero. Either way this run fails
 before the dataset upload and before the workflow's site, post and email steps: no email goes out for that week,
@@ -178,6 +182,16 @@ def main(argv=None) -> int:
         step(f"run_{profile}", ["solicitations.run", str(week_csv), "--ids", str(w / f"ids_{profile}.txt"),
                                 "--profile", profile, "--text", str(text), "--out", str(answers),
                                 "--max-usd", str(a.max_usd)], log)
+    # Notices the extraction gave no answer for (a batch request that errored or expired) drop out of the tables;
+    # digest.py records each as a failed model call in the post, and the email step then holds the send.
+    from solicitations.run import unanswered
+    failures = [f for profile in ("solicitation", "sources_sought")
+                for f in unanswered(answers, (w / f"ids_{profile}.txt").read_text().split(), profile)]
+    failures_file = w / "model_failures.json"
+    failures_file.write_text(json.dumps(failures, indent=1))
+    log["unanswered"] = len(failures)
+    if failures:
+        print(f"{len(failures)} notice(s) have no extraction answer; the email will be held", file=sys.stderr)
     checked = w / "checked.jsonl"
     step("check", ["solicitations.check", str(week_csv), str(answers), "--text", str(text), "--out", str(checked)], log)
 
@@ -190,7 +204,8 @@ def main(argv=None) -> int:
     step("sample", ["solicitations.sample", str(week_csv), str(checked), "--text", str(text), "--out", str(w / "checks"),
                     "--seed", week.replace("-", "")], log)
     # the post before the upload, so a post over its spending limit stops the run before anything is published
-    step("digest", ["solicitations.digest", str(publish), "--week", week, "--max-usd", str(a.post_max_usd)]
+    step("digest", ["solicitations.digest", str(publish), "--week", week, "--max-usd", str(a.post_max_usd),
+                    "--model-failures", str(failures_file)]
          + (["--dry-run"] if a.no_publish else []), log)
     if a.no_publish:
         step("card", ["solicitations.hf", "card", str(publish)], log)

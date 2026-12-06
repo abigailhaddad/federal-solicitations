@@ -19,10 +19,14 @@ What code does, and checks (a pick that fails is dropped and kept in the post fi
 A second call writes the short opening on what the week's notices are buying (opening.py), checked sentence by
 sentence against the notices it cites; it is left out if any check fails.
 
+Model calls that fail (the opening or subject call, an extraction request weekly.py lists as unanswered) or a
+missing ANTHROPIC_API_KEY are recorded in the post as `model_calls`; email.py then saves a draft and does not send
+(topic_mail.LLMCheck). The post itself is still written, with the opening left out or the headline as the subject.
+
 Fields held from publishing (fields.HELD) are taken out of the tables when they are read here, so the model
 never sees them, and `scrub_post` takes them out of any post (site.py and email.py read posts through it).
 
-One post per week (the week in the tables); it refuses to overwrite one.
+One post per week (the week in the tables); it refuses to overwrite one, except one whose model calls failed.
 """
 from __future__ import annotations
 
@@ -36,6 +40,7 @@ import sys
 from pathlib import Path
 
 import pandas as pd
+from topic_mail import LLMCheck
 
 from . import fields, words
 from .config import CONFIG
@@ -366,6 +371,14 @@ def build(sol: list[dict], ss: list[dict], picks: list[dict], usage: dict, cands
                        "built_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")})
 
 
+def held_post(path: Path) -> bool:
+    """Whether a saved post recorded failed model calls (email.py holds such a post instead of sending it)."""
+    try:
+        return bool((json.loads(path.read_text()).get("model_calls") or {}).get("problems"))
+    except (OSError, ValueError):
+        return False
+
+
 def spent_usd(*calls: dict | None) -> float:
     """What the post's model calls cost: the picks' usage, the opening and the subject (each with a usage)."""
     usages = [calls[0]] + [(c or {}).get("usage") for c in calls[1:]]
@@ -380,14 +393,26 @@ def main(argv=None, client=None) -> int:
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--replace", action="store_true", help="rebuild an existing post (kept as <week>.replaced-<time>.json)")
     ap.add_argument("--today", default=None, help="as-of date for open/passed deadlines (default: today, UTC)")
+    ap.add_argument("--model-failures", type=Path, default=None,
+                    help="JSON list of notices the extraction gave no answer for (weekly.py, run.unanswered)")
     a = ap.parse_args(argv)
+    # Every model call this post rests on, recorded in the post (model_calls) so email.py can hold the send when
+    # any failed (topic_mail.LLMCheck, the owner's rule of 2026-12-06): the extraction's unanswered notices, a
+    # missing ANTHROPIC_API_KEY, and the opening and subject calls below. A sentence or subject turned down by
+    # this repo's own checks is not a failure.
+    llm = LLMCheck()
+    for f in json.loads(a.model_failures.read_text()) if a.model_failures else []:   # named and missing: an error
+        llm.failed(f"extraction {f.get('profile')} {f.get('notice_id')}", f.get("error"))
     today = a.today or dt.datetime.now(dt.timezone.utc).date().isoformat()
     sol, ss = load(a.publish, a.week)
     week_start = sol[0]["week_start"]
     path = POSTS / f"{week_start}.json"
     if path.exists() and not a.dry_run and not a.replace:
-        print(f"{path} exists; one post a week, nothing built")
-        return 0
+        if not held_post(path):
+            print(f"{path} exists; one post a week, nothing built")
+            return 0
+        # a post whose model calls failed was never sent (email.py holds it): a rerun builds it again, in place
+        print(f"{path} exists but its model calls failed; building it again", file=sys.stderr)
     cands = [(r, "sources_sought") for r in ss if interesting(r, "sources_sought")] + \
             [(r, "solicitation") for r in sol if interesting(r, "solicitation")]
     prompt = PROMPT.format(n_sol=len(sol), n_ss=len(ss), n=len(cands), lo=min(3, len(cands)), hi=MAX_PICKS, today=today,
@@ -401,16 +426,22 @@ def main(argv=None, client=None) -> int:
     if est > a.max_usd:
         print(f"over the spending limit: estimate ${est:.2f} is over --max-usd {a.max_usd}; no post", file=sys.stderr)
         return 1
+    # A failed picks call raises: no post, weekly.py stops, nothing is published or sent.
     picks, usage = call_model(prompt, client) if cands else ([], {})
+    if cands:
+        llm.ok()
     post = build(sol, ss, picks, usage, cands, week_start, today)
     # The written opening: a second, smaller call, checked sentence by sentence in code (opening.py). It never
     # raises; a failed check leaves the opening out of the post and the email, and the reasons in the post file.
     from . import opening
-    opening_written = opening.write(post, sol, ss, client)   # its cost counts even when scrub drops it
+    opening_written = opening.write(post, sol, ss, client, llm=llm)   # its cost counts even when scrub drops it
     post["opening"] = opening.scrub(opening_written)
     # The email subject: a third, cheap call for the top pick, checked in code (subject.py); never raises.
     from . import subject
-    post["subject"] = subject.write(post, client)
+    post["subject"] = subject.write(post, client, llm=llm)
+    post["model_calls"] = {**llm.summary(), "problems": llm.problems}
+    if llm.problems:
+        print("model calls failed; the email will be held: " + " | ".join(llm.problems), file=sys.stderr)
     print(json.dumps({"subject": post["subject"]}, indent=1, ensure_ascii=False), file=sys.stderr)
     print(json.dumps({"opening": {k: post["opening"].get(k) for k in ("status", "text", "problems")}
                       if post["opening"] else None}, indent=1, ensure_ascii=False), file=sys.stderr)

@@ -6,6 +6,9 @@
 # without it).
 # Repository variable RFP_EMAIL_SEND=true makes the run send; otherwise it saves a checked draft. The email's
 # arguments come from topic-mail's send-mode action; a failed run opens an issue through its notify workflow.
+# A sending run whose model calls did not all work (an extraction request with no answer, a failed opening or
+# subject call, no ANTHROPIC_API_KEY; recorded in the post) is held: the email step saves a draft and exits 3, which
+# fails the run. The dataset, site and post have already gone out by then; a rerun of the week rebuilds that post.
 # The newsletter-cron Worker (abigailhaddad/topic-mail cron-trigger/) starts the run Mondays at 5:00 AM Eastern with a
 # dispatch, scheduled: true, which publishes and sends (the run takes about two to three hours). There is no GitHub
 # schedule (it started runs hours late).
@@ -129,7 +132,7 @@ jobs:
       # a checked draft (no arguments). This workflow has no example or mode input.
       - name: Send the email
         if: github.event_name == 'schedule' || inputs.scheduled || inputs.publish
-        uses: abigailhaddad/topic-mail/.github/actions/send-mode@368f74fb37ae2ca07fbb350b0a20e444f02659fb
+        uses: abigailhaddad/topic-mail/.github/actions/send-mode@2ad6892030868f5195101b9b3d39ff373fc0c4ab
         with:
           run: |
             # A missing key fails the run (it used to skip this step silently, so a week could go unsent unnoticed).
@@ -150,7 +153,7 @@ jobs:
   notify:
     needs: week
     if: always()
-    uses: abigailhaddad/topic-mail/.github/workflows/notify.yml@368f74fb37ae2ca07fbb350b0a20e444f02659fb
+    uses: abigailhaddad/topic-mail/.github/workflows/notify.yml@2ad6892030868f5195101b9b3d39ff373fc0c4ab
     permissions:
       issues: write
     with:
