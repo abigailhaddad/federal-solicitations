@@ -191,3 +191,86 @@ def test_weekly_passes_the_unanswered_notices_to_the_post(tmp_path, monkeypatch)
     assert weekly.main(["--week", "2026-11-16", "--work", str(tmp_path), "--skip-piee", "--no-publish"]) == 0
     assert [(f["notice_id"], f["profile"]) for f in seen["failures"]] == [("n1", "solicitation")]
     assert json.loads((tmp_path / "weekly_2026-11-16.json").read_text())["unanswered"] == 1
+
+
+# --- a held week holds everything (owner, 2026-12-06): no dataset upload, site, post or email ----------------------
+
+def _week_run(tmp_path, monkeypatch, problems: list[str], args: list[str]):
+    """weekly.main with every step faked; the digest step writes a post whose model_calls has these problems.
+    Returns (exit code, the modules run)."""
+    from solicitations import weekly
+    calls = []
+    monkeypatch.setattr(digest, "POSTS", tmp_path / "posts")
+
+    def fake_call(cmd):
+        mod = cmd[2]
+        calls.append(mod if mod != "solicitations.hf" else f"hf {cmd[3]}")
+        if mod == "solicitations.week":
+            open(cmd[cmd.index("--out") + 1], "w").write("notice_id,type,psc\nn1,Solicitation,R408\n")
+        if mod == "solicitations.digest":
+            (tmp_path / "posts").mkdir(exist_ok=True)
+            (tmp_path / "posts" / "2026-11-16.json").write_text(json.dumps(
+                {"week_start": "2026-11-16", "model_calls": {"problems": problems}}))
+        return 0
+
+    monkeypatch.setattr(weekly, "download", lambda url, dest: dest)
+    monkeypatch.setattr(weekly.subprocess, "call", fake_call)
+    monkeypatch.setattr("huggingface_hub.snapshot_download", lambda *a, **k: calls.append("snapshot"))
+    rc = weekly.main(["--week", "2026-11-16", "--work", str(tmp_path / "work"), "--skip-piee", *args])
+    return rc, calls
+
+
+FAILED = ["1 model call(s) failed after retries: opening: RuntimeError: overloaded"]
+
+
+def test_a_sending_run_with_failed_calls_holds_the_whole_week(tmp_path, monkeypatch):
+    rc, calls = _week_run(tmp_path, monkeypatch, FAILED, ["--sending"])
+    assert rc == HELD_EXIT
+    assert calls[-1] == "solicitations.digest" and not any(c.startswith("hf") for c in calls)   # no upload
+    held = json.loads((tmp_path / "work" / "held.json").read_text())
+    assert held == {"week": "2026-11-16", "problems": FAILED}
+    assert json.loads((tmp_path / "work" / "weekly_2026-11-16.json").read_text())["held"] == FAILED
+
+
+@pytest.mark.parametrize("problems", [["no ANTHROPIC_API_KEY"],
+                                      ["2 model call(s) failed after retries: extraction solicitation n1: expired"]])
+def test_a_missing_key_or_an_unanswered_notice_holds_the_whole_week(tmp_path, monkeypatch, problems):
+    rc, calls = _week_run(tmp_path, monkeypatch, problems, ["--sending"])
+    assert rc == HELD_EXIT and "hf publish" not in calls
+
+
+def test_a_rerun_after_the_fix_publishes_normally(tmp_path, monkeypatch):
+    assert _week_run(tmp_path, monkeypatch, FAILED, ["--sending"])[0] == HELD_EXIT
+    rc, calls = _week_run(tmp_path, monkeypatch, [], ["--sending"])
+    assert rc == 0 and calls[-1] == "hf publish"
+    assert not (tmp_path / "work" / "held.json").exists()   # the workflow's held-draft step does not fire
+
+
+def test_draft_mode_and_no_publish_runs_keep_going(tmp_path, monkeypatch):
+    rc, calls = _week_run(tmp_path, monkeypatch, FAILED, [])   # RFP_EMAIL_SEND not true: draft mode
+    assert rc == 0 and calls[-1] == "hf publish" and not (tmp_path / "work" / "held.json").exists()
+    rc, calls = _week_run(tmp_path, monkeypatch, FAILED, ["--sending", "--no-publish"])
+    assert rc == 0 and calls[-1] == "hf card"
+
+
+def test_a_publishing_run_with_no_post_after_the_digest_stops(tmp_path, monkeypatch):
+    from solicitations import weekly
+    monkeypatch.setattr(digest, "POSTS", tmp_path / "nowhere")
+    with pytest.raises(SystemExit, match="no post"):
+        weekly.held_problems("2026-11-16")
+
+
+def test_the_workflow_holds_a_week_whole_and_drafts_its_email():
+    wf = yaml.safe_load((ROOT / ".github" / "workflows" / "weekly.yml").read_text())
+    steps = wf["jobs"]["week"]["steps"]
+    names = [s.get("name") for s in steps]
+    run_week = steps[names.index("Run the week")]["run"]
+    assert 'if [ "${{ vars.RFP_EMAIL_SEND }}" = "true" ]; then ARGS+=(--sending); fi' in run_week
+    draft = steps[names.index("Save a held week's email as a draft")]
+    assert draft["if"] == "failure() && hashFiles('work/held.json') != ''"
+    assert "--send" not in draft["run"] and "solicitations.email" in draft["run"]
+    # the steps that publish come after the week step and have no status function, so a held (failed) week
+    # step skips them
+    for name in ("Build the site", "Deploy the site", "Save the post to the repository", "Send the email"):
+        assert names.index(name) > names.index("Run the week")
+        assert not any(f in steps[names.index(name)].get("if", "") for f in ("always()", "failure()"))

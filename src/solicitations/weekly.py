@@ -14,9 +14,12 @@ Default week: the last full Monday–Sunday week before today (UTC). Steps, each
   8. hf       the dataset (this week's files and the card)
 Nothing is published with --no-publish. Each step's summary goes to work/weekly_<week>.json.
 A model call that fails after its retries (an extraction request with no answer, the opening, the subject), or a
-missing ANTHROPIC_API_KEY, does not stop this run: the post records it (model_calls), the dataset, site and post
-still go out, and the workflow's email step saves a draft and exits 3 instead of sending (topic_mail.LLMCheck),
-which fails the run and opens an issue. A failed picks call stops the run here, with no post.
+missing ANTHROPIC_API_KEY, is recorded in the post (model_calls). With --sending (the workflow passes it when the
+email would be sent), such a week is held whole (owner, 2026-12-06): this run exits 3 (HELD_EXIT) after the
+digest step, before the dataset upload, so the workflow's site, post and email steps are skipped; it then saves
+the email as a Buttondown draft only, and the failed run opens an issue. A rerun once the problem is fixed builds
+the post again and publishes normally. Without --sending (draft-mode and --no-publish runs) the run carries on as
+before, and email.py still holds a --send. A failed picks call stops the run at the digest step, with no post.
 A SAM.gov archive that cannot be downloaded fails the run (except the new fiscal year's file in October, before
 SAM.gov writes it; see download_archives). A step over its spending limit exits nonzero. Either way this run fails
 before the dataset upload and before the workflow's site, post and email steps: no email goes out for that week,
@@ -38,6 +41,7 @@ import requests
 # the same S3 files the J&A collection reads (federal_ja.collect.config)
 from federal_ja.collect.config import ACTIVE_CSV_URL as ACTIVE, ARCHIVE_CSV_URL_TEMPLATE as ARCHIVE  # noqa: E402
 from solicitations.hf_retry import hf_retry  # noqa: E402
+from topic_mail import HELD_EXIT  # noqa: E402
 from solicitations.week import tracks  # noqa: E402
 
 HF_REPO_ID = "abigailhaddad/federal-solicitations"
@@ -111,6 +115,16 @@ def check_week_not_empty(week: str, n_records: int, n_tracked: int) -> None:
                          "sources-sought notices; stopping (set ALLOW_EMPTY_WEEK=1 if that is right)")
 
 
+def held_problems(week: str) -> list[str]:
+    """Why the week's post must be held: its model_calls problems (digest.py). A publishing run always has a post
+    here (digest.py writes one or finds one already built), so a missing post is an error, not a pass."""
+    from solicitations import digest
+    path = digest.POSTS / f"{week}.json"
+    if not path.exists():
+        raise SystemExit(f"no post at {path} after the digest step; stopping before anything is published")
+    return digest.post_problems(path)
+
+
 def step(name: str, args: list[str], log: dict, ok=(0,)) -> int:
     print(f"== {name}: {' '.join(args)}", flush=True)
     rc = subprocess.call([sys.executable, "-m", *args])
@@ -144,6 +158,9 @@ def main(argv=None) -> int:
     ap.add_argument("--post-max-usd", type=float, default=4.0,
                     help="limit on the post's model calls (picks, opening, subject), estimate and actual")
     ap.add_argument("--no-publish", action="store_true")
+    ap.add_argument("--sending", action="store_true",
+                    help="the email will be sent (RFP_EMAIL_SEND): a post whose model calls failed holds the whole "
+                         "week (no dataset upload; exit 3, so the workflow builds, deploys and saves nothing)")
     ap.add_argument("--skip-piee", action="store_true")
     ap.add_argument("--piee-minutes", type=float, default=150, help="time budget for PIEE (about 105 s a notice)")
     a = ap.parse_args(argv)
@@ -155,6 +172,8 @@ def main(argv=None) -> int:
     w = a.work / week
     (w / "csv").mkdir(parents=True, exist_ok=True)
     log: dict = {"week": week, "started": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")}
+    held_file = a.work / "held.json"
+    held_file.unlink(missing_ok=True)   # left by an earlier held run of this work folder
 
     files = [download(ACTIVE, w / "csv" / "active.csv")]
     files += download_archives(start, w / "csv", dt.datetime.now(dt.timezone.utc).date(), log)
@@ -207,6 +226,17 @@ def main(argv=None) -> int:
     step("digest", ["solicitations.digest", str(publish), "--week", week, "--max-usd", str(a.post_max_usd),
                     "--model-failures", str(failures_file)]
          + (["--dry-run"] if a.no_publish else []), log)
+    if a.sending and not a.no_publish:
+        problems = held_problems(week)
+        if problems:
+            # the owner's rule (2026-12-06): a held week holds everything, not only the email
+            log["held"] = problems
+            log["finished"] = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+            (a.work / f"weekly_{week}.json").write_text(json.dumps(log, indent=1))
+            held_file.write_text(json.dumps({"week": week, "problems": problems}, indent=1))
+            print("HELD: the week's model calls did not all work; no dataset upload, site, post or email: "
+                  + " | ".join(problems), file=sys.stderr)
+            return HELD_EXIT
     if a.no_publish:
         step("card", ["solicitations.hf", "card", str(publish)], log)
     else:

@@ -371,10 +371,16 @@ def build(sol: list[dict], ss: list[dict], picks: list[dict], usage: dict, cands
                        "built_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")})
 
 
+def post_problems(path: Path) -> list[str]:
+    """The model_calls problems a saved post recorded (weekly.py and email.py hold such a post). A post with no
+    record (built before 2026-12-06) has none here; email.py holds a --send of it all the same."""
+    return list((json.loads(path.read_text()).get("model_calls") or {}).get("problems") or [])
+
+
 def held_post(path: Path) -> bool:
-    """Whether a saved post recorded failed model calls (email.py holds such a post instead of sending it)."""
+    """Whether a saved post recorded failed model calls: a rerun builds it again."""
     try:
-        return bool((json.loads(path.read_text()).get("model_calls") or {}).get("problems"))
+        return bool(post_problems(path))
     except (OSError, ValueError):
         return False
 

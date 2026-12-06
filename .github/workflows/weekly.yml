@@ -7,8 +7,9 @@
 # Repository variable RFP_EMAIL_SEND=true makes the run send; otherwise it saves a checked draft. The email's
 # arguments come from topic-mail's send-mode action; a failed run opens an issue through its notify workflow.
 # A sending run whose model calls did not all work (an extraction request with no answer, a failed opening or
-# subject call, no ANTHROPIC_API_KEY; recorded in the post) is held: the email step saves a draft and exits 3, which
-# fails the run. The dataset, site and post have already gone out by then; a rerun of the week rebuilds that post.
+# subject call, no ANTHROPIC_API_KEY; recorded in the post) is held whole: the week step exits 3 before the dataset
+# upload, so no site, post or email goes out; only a Buttondown draft of the email is saved, and the failed run opens
+# an issue. A rerun once the problem is fixed publishes normally. The email step holds a send on its own as well.
 # The newsletter-cron Worker (abigailhaddad/topic-mail cron-trigger/) starts the run Mondays at 5:00 AM Eastern with a
 # dispatch, scheduled: true, which publishes and sends (the run takes about two to three hours). There is no GitHub
 # schedule (it started runs hours late).
@@ -67,6 +68,10 @@ jobs:
           ARGS=(--skip-piee)
           if [ -n "${{ inputs.week }}" ]; then ARGS+=(--week "${{ inputs.week }}"); fi
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.publish }}" != "true" ] && [ "${{ inputs.scheduled }}" != "true" ]; then ARGS+=(--no-publish); fi
+          # A publishing run sends the email when RFP_EMAIL_SEND is "true" (the send step's rule): then a week whose
+          # model calls failed is held whole, exit 3, before the dataset upload, and the site, post and email steps
+          # below are skipped. weekly.py ignores --sending on a --no-publish run.
+          if [ "${{ vars.RFP_EMAIL_SEND }}" = "true" ]; then ARGS+=(--sending); fi
           uv run python -m solicitations.weekly "${ARGS[@]}"
 
       - name: Keep the run's log and check samples
@@ -80,6 +85,14 @@ jobs:
             work/*/checks/
             work/*/week.csv
           retention-days: 90
+
+      # A held week (weekly.py --sending exited 3 and wrote work/held.json): save the email as a Buttondown draft
+      # only, so the owner can see what would have gone out. Draft mode never sends. The run still fails.
+      - name: Save a held week's email as a draft
+        if: failure() && hashFiles('work/held.json') != ''
+        run: |
+          week="$(python3 -c 'import json; print(json.load(open("work/held.json"))["week"])')"
+          uv run python -m solicitations.email "data/posts/$week.json"
 
       - name: Build the site
         if: github.event_name == 'schedule' || inputs.scheduled || inputs.publish

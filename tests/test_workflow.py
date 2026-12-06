@@ -46,7 +46,8 @@ def test_failed_or_cancelled_publishing_run_opens_an_issue_from_a_separate_job()
     assert w["result"] == "${{ needs.week.result }}" and w["title"] == "Weekly run failed"
     assert w["test"] == "${{ !inputs.publish && !inputs.scheduled }}"   # not --no-publish test dispatches
     assert w["body_suffix"].startswith(". The run's log and check samples are attached as weekly-${{ github.run_id }}.")
-    assert not any("if" in s and "failure()" in s["if"] for s in STEPS)
+    # the one failure() step saves a held week's email as a draft; it is not how a failure is reported
+    assert [s["name"] for s in STEPS if "failure()" in s.get("if", "")] == ["Save a held week's email as a draft"]
     assert WF["permissions"] == {"contents": "write", "issues": "write"}
 
 
