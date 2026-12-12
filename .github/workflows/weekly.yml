@@ -152,7 +152,7 @@ jobs:
       # a checked draft (no arguments). This workflow has no example or mode input.
       - name: Send the email
         if: github.event_name == 'schedule' || inputs.scheduled || inputs.publish
-        uses: abigailhaddad/topic-mail/.github/actions/send-mode@8d24c394a3452ce4b65a9f5e5da492d1d0c4ae3e
+        uses: abigailhaddad/topic-mail/.github/actions/send-mode@afd5ffc1268f0646b2521dcafe2fdf4045a1b34c
         with:
           run: |
             # A missing key fails the run (it used to skip this step silently, so a week could go unsent unnoticed).
@@ -173,7 +173,7 @@ jobs:
   notify:
     needs: week
     if: always()
-    uses: abigailhaddad/topic-mail/.github/workflows/notify.yml@8d24c394a3452ce4b65a9f5e5da492d1d0c4ae3e
+    uses: abigailhaddad/topic-mail/.github/workflows/notify.yml@afd5ffc1268f0646b2521dcafe2fdf4045a1b34c
     permissions:
       issues: write
     with:
