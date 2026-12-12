@@ -173,7 +173,7 @@ jobs:
   notify:
     needs: week
     if: always()
-    uses: abigailhaddad/topic-mail/.github/workflows/notify.yml@8d24c394a3452ce4b65a9f5e5da492d1d0c4ae3e
+    uses: abigailhaddad/topic-mail/.github/workflows/notify.yml@961a0cbaf0ea6f8b1da9d2357940ba7edb2f0e77
     permissions:
       issues: write
     with:
